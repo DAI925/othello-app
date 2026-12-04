@@ -1,0 +1,1563 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>オセロ | マルと対戦</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Noto Sans JP", sans-serif;
+    background: #f3efe6; color: #263238; min-height: 100vh;
+    display: flex; flex-direction: column; align-items: center;
+  }
+  #app { width: 100%; max-width: 480px; padding: 8px 10px 20px; margin: 0 auto; }
+  h1.app-title { font-size: 20px; text-align: center; margin: 10px 0 4px; letter-spacing: .1em; }
+  .subtitle { text-align: center; color: #607d8b; font-size: 13px; margin-bottom: 10px; }
+  .screen { display: none; }
+  .screen.active { display: block; }
+
+  /* ---------- home ---------- */
+  .home-maru { text-align: center; margin: 6px 0 2px; }
+  .big-btn {
+    display: block; width: 100%; padding: 18px 12px; margin: 10px 0;
+    font-size: 20px; font-weight: 700; border: none; border-radius: 14px;
+    background: #2e7d32; color: #fff; cursor: pointer; box-shadow: 0 3px 0 #1b5e20;
+  }
+  .big-btn:active { transform: translateY(2px); box-shadow: 0 1px 0 #1b5e20; }
+  .big-btn.secondary { background: #546e7a; box-shadow: 0 3px 0 #37474f; }
+  .big-btn:disabled { background: #b0bec5; box-shadow: 0 3px 0 #90a4ae; }
+  .settings-toggle { text-align: center; margin: 8px 0; }
+  .settings-toggle button { background: none; border: none; color: #2e7d32; font-size: 15px; font-weight: 700; cursor: pointer; padding: 8px; }
+  #settings { background: #fff; border-radius: 12px; padding: 12px; margin: 6px 0 12px; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+  #settings .row { margin: 10px 0; }
+  #settings .label { font-size: 14px; color: #546e7a; margin-bottom: 6px; }
+  .seg { display: flex; gap: 8px; }
+  .seg button {
+    flex: 1; padding: 12px 4px; font-size: 16px; font-weight: 700; border-radius: 10px;
+    border: 2px solid #a5d6a7; background: #fff; color: #2e7d32; cursor: pointer;
+  }
+  .seg button.on { background: #2e7d32; color: #fff; border-color: #2e7d32; }
+  .note { font-size: 12px; color: #78909c; text-align: center; margin-top: 10px; line-height: 1.6; }
+
+  /* ---------- net lobby ---------- */
+  .card { background: #fff; border-radius: 12px; padding: 14px; margin: 10px 0; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+  .card h2 { font-size: 17px; margin: 2px 0 10px; }
+  #room-link { word-break: break-all; font-size: 13px; background: #eceff1; border-radius: 8px; padding: 8px; }
+  #qr-box { text-align: center; margin: 10px 0; }
+  #qr-box table { margin: 0 auto; border-collapse: collapse; }
+  .join-row { display: flex; gap: 8px; }
+  .join-row input {
+    flex: 1; font-size: 18px; padding: 12px; border: 2px solid #a5d6a7; border-radius: 10px;
+    text-transform: lowercase; letter-spacing: .2em; min-width: 0;
+  }
+  .join-row button { padding: 12px 16px; font-size: 16px; font-weight: 700; border: none; border-radius: 10px; background: #2e7d32; color: #fff; cursor: pointer; }
+  .status-line { font-size: 15px; text-align: center; margin: 10px 0; min-height: 22px; }
+  .small-btn { display: inline-block; padding: 10px 14px; font-size: 15px; font-weight: 700; border-radius: 10px; border: 2px solid #90a4ae; background: #fff; color: #37474f; cursor: pointer; }
+  .center { text-align: center; }
+
+  /* ---------- game ---------- */
+  #topbar {
+    background: #fff; border-radius: 12px; padding: 8px 10px; box-shadow: 0 1px 4px rgba(0,0,0,.12);
+    display: flex; align-items: center; gap: 10px;
+  }
+  #maru-slot { flex: 0 0 auto; width: 74px; height: 74px; position: relative; }
+  #maru-slot svg { width: 74px; height: 74px; }
+  #topinfo { flex: 1; min-width: 0; }
+  #maru-name { font-size: 13px; color: #546e7a; font-weight: 700; }
+  #bubble {
+    position: relative; background: #fff8e1; border: 2px solid #ffca28; border-radius: 10px;
+    padding: 6px 8px; font-size: 14px; line-height: 1.35; min-height: 22px; margin-top: 2px;
+    opacity: 0; transition: opacity .25s;
+  }
+  #bubble.show { opacity: 1; }
+  #score-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+  .score-chip {
+    display: flex; align-items: center; gap: 5px; font-size: 18px; font-weight: 800;
+    padding: 3px 10px; border-radius: 999px; background: #eceff1;
+  }
+  .score-chip.turn { outline: 3px solid #ffca28; background: #fff8e1; }
+  .disc-mini { width: 18px; height: 18px; border-radius: 50%; display: inline-block; }
+  .disc-mini.b { background: radial-gradient(circle at 35% 30%, #616161, #111); }
+  .disc-mini.w { background: radial-gradient(circle at 35% 30%, #ffffff, #cfd8dc); border: 1px solid #90a4ae; }
+  #turn-label { font-size: 14px; font-weight: 700; color: #37474f; }
+  #conn-label { font-size: 12px; color: #78909c; }
+
+  #board-wrap { position: relative; margin-top: 10px; }
+  #board {
+    display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px;
+    background: #1b5e20; padding: 6px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.25);
+    aspect-ratio: 1 / 1; width: 100%;
+  }
+  .cell {
+    background: #2e9e44; border-radius: 6px; position: relative; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .cell .disc {
+    width: 86%; height: 86%; border-radius: 50%; pointer-events: none;
+    transition: transform .18s;
+  }
+  .cell .disc.b { background: radial-gradient(circle at 35% 30%, #616161, #0d0d0d); box-shadow: 0 2px 3px rgba(0,0,0,.4); }
+  .cell .disc.w { background: radial-gradient(circle at 35% 30%, #ffffff, #cfd8dc); box-shadow: 0 2px 3px rgba(0,0,0,.3); }
+  .cell .hint {
+    width: 30%; height: 30%; border-radius: 50%; background: rgba(255,255,255,.45);
+    pointer-events: none; position: absolute;
+  }
+  .cell.mine-turn:active { background: #43b155; }
+  .cell .lastmark {
+    position: absolute; width: 22%; height: 22%; border-radius: 50%;
+    background: #ffca28; border: 2px solid #f57f17; pointer-events: none;
+    top: 6%; right: 6%;
+  }
+  #banner {
+    position: absolute; left: 4%; right: 4%; top: 42%;
+    background: rgba(38,50,56,.92); color: #fff; text-align: center;
+    font-size: 24px; font-weight: 800; padding: 16px 8px; border-radius: 12px;
+    opacity: 0; pointer-events: none; transition: opacity .25s; z-index: 5;
+  }
+  #banner.show { opacity: 1; }
+  #pass-note { text-align: center; font-size: 14px; color: #b71c1c; font-weight: 700; min-height: 20px; margin-top: 4px; }
+
+  #controls { display: flex; gap: 8px; margin-top: 8px; align-items: stretch; }
+  #controls .ctl-btn {
+    flex: 1; padding: 14px 6px; font-size: 16px; font-weight: 700; border-radius: 12px;
+    border: 2px solid #90a4ae; background: #fff; color: #37474f; cursor: pointer;
+  }
+  #controls .ctl-btn:disabled { color: #b0bec5; border-color: #cfd8dc; }
+  #controls .ctl-btn.danger { border-color: #ef9a9a; color: #b71c1c; }
+  #mascot-slot {
+    flex: 0 0 64px; width: 64px; min-height: 64px; display: none;
+    align-items: center; justify-content: center; background: #fff; border-radius: 12px;
+    box-shadow: 0 1px 4px rgba(0,0,0,.12); position: relative; overflow: visible;
+  }
+  #mascot-slot svg { width: 56px; height: 56px; }
+  #mascot-bubble {
+    position: absolute; bottom: 70px; right: 0; width: 150px;
+    background: #fff8e1; border: 2px solid #ffca28; border-radius: 10px; padding: 5px 7px;
+    font-size: 12.5px; line-height: 1.3; opacity: 0; transition: opacity .25s; pointer-events: none; z-index: 6;
+  }
+  #mascot-bubble.show { opacity: 1; }
+
+  /* ---------- result overlay ---------- */
+  #result {
+    position: fixed; inset: 0; background: rgba(38,50,56,.55); display: none;
+    align-items: center; justify-content: center; z-index: 20; padding: 16px;
+  }
+  #result.show { display: flex; }
+  #result-card { background: #fff; border-radius: 16px; padding: 18px; width: 100%; max-width: 380px; text-align: center; }
+  #result-title { font-size: 26px; font-weight: 800; margin: 4px 0; }
+  #result-score { font-size: 18px; font-weight: 700; color: #37474f; margin: 4px 0 8px; }
+  #result-maru svg { width: 130px; height: 130px; }
+  #result-comment { font-size: 15px; margin: 6px 0 10px; min-height: 22px; }
+  #rematch-note { font-size: 14px; color: #b71c1c; font-weight: 700; min-height: 20px; }
+
+  /* ---------- maru animations ---------- */
+  @keyframes maru-bounce { 0%{transform:translateY(0)} 35%{transform:translateY(-9px)} 100%{transform:translateY(0)} }
+  @keyframes maru-shake { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-3px)} 75%{transform:translateX(3px)} }
+  @keyframes maru-sink { 0%{transform:translateY(0)} 100%{transform:translateY(6px)} }
+  @keyframes maru-lean { 0%{transform:rotate(0)} 100%{transform:rotate(-7deg)} }
+  @keyframes maru-blink { 0%,92%,100%{transform:scaleY(1)} 95%{transform:scaleY(.08)} }
+  @keyframes maru-star { 0%{opacity:0; transform:scale(.4)} 60%{opacity:1} 100%{opacity:1; transform:scale(1.15)} }
+  .maru-anim-bounce { animation: maru-bounce .55s ease; }
+  .maru-anim-shake { animation: maru-shake .45s ease; }
+  .maru-anim-sink { animation: maru-sink .8s ease forwards; }
+  .maru-anim-lean { animation: maru-lean .4s ease forwards; }
+  .maru-blink { transform-origin: center; transform-box: fill-box; animation: maru-blink 4.2s infinite; }
+  .maru-star { transform-origin: center; transform-box: fill-box; animation: maru-star .7s ease forwards; }
+  @media (prefers-reduced-motion: reduce) {
+    .maru-anim-bounce, .maru-anim-shake, .maru-anim-sink, .maru-anim-lean, .maru-blink, .maru-star { animation: none !important; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- ===== home ===== -->
+  <section id="screen-home" class="screen active">
+    <h1 class="app-title">オセロ</h1>
+    <div class="subtitle">マルと対戦 ／ 友だちと対戦</div>
+    <div class="home-maru" id="home-maru"></div>
+    <button class="big-btn" id="btn-ai-start">AIと対戦</button>
+    <div class="settings-toggle"><button id="btn-settings-toggle">設定を変える（難易度・先手／後手）</button></div>
+    <div id="settings" style="display:none">
+      <div class="row">
+        <div class="label">難易度</div>
+        <div class="seg" id="seg-level">
+          <button data-level="1">弱い</button><button data-level="2">中</button><button data-level="3">強い</button>
+        </div>
+      </div>
+      <div class="row">
+        <div class="label">あなたの石</div>
+        <div class="seg" id="seg-side">
+          <button data-side="1">先手（黒）</button><button data-side="2">後手（白）</button>
+        </div>
+      </div>
+    </div>
+    <button class="big-btn secondary" id="btn-net">友だちと対戦</button>
+    <div class="note">AIと対戦は、上のボタンを押すだけですぐ始まります。<br>友だちと対戦は、ルームのリンクを送るだけで一緒に遊べます（登録不要）。</div>
+  </section>
+
+  <!-- ===== net lobby ===== -->
+  <section id="screen-lobby" class="screen">
+    <h1 class="app-title">友だちと対戦</h1>
+    <div class="card">
+      <h2>ルームを作る</h2>
+      <button class="big-btn" id="btn-create-room" style="margin:4px 0">ルームを作る</button>
+      <div id="room-share" style="display:none">
+        <div class="status-line" id="create-status">相手の入室を待っています…</div>
+        <div id="qr-box"></div>
+        <div id="room-link"></div>
+        <div class="center" style="margin-top:10px">
+          <button class="small-btn" id="btn-copy-link">リンクをコピー</button>
+        </div>
+        <div class="note">このリンクを相手に送ってください。相手が開くと対戦が始まります。<br>時間がたつと再開できないことがあります。</div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>ルームに参加する</h2>
+      <div class="join-row">
+        <input id="join-code" type="text" placeholder="コード8文字" maxlength="8" autocomplete="off">
+        <button id="btn-join">参加</button>
+      </div>
+      <div class="status-line" id="join-status"></div>
+    </div>
+    <div class="center"><button class="small-btn" id="btn-lobby-back">もどる</button></div>
+  </section>
+
+  <!-- ===== game ===== -->
+  <section id="screen-game" class="screen">
+    <div id="topbar">
+      <div id="maru-slot"></div>
+      <div id="topinfo">
+        <div id="maru-name">マル</div>
+        <div id="bubble"></div>
+        <div id="score-row">
+          <span class="score-chip" id="chip-b"><span class="disc-mini b"></span><span id="cnt-b">2</span></span>
+          <span class="score-chip" id="chip-w"><span class="disc-mini w"></span><span id="cnt-w">2</span></span>
+          <span id="turn-label"></span>
+        </div>
+        <div id="conn-label"></div>
+      </div>
+    </div>
+    <div id="board-wrap">
+      <div id="board"></div>
+      <div id="banner"></div>
+    </div>
+    <div id="pass-note"></div>
+    <div id="controls">
+      <button class="ctl-btn" id="btn-undo">待った</button>
+      <button class="ctl-btn" id="btn-quit">やめる</button>
+      <button class="ctl-btn danger" id="btn-resign" style="display:none">投了する</button>
+      <button class="ctl-btn" id="btn-game-home">モード選択へ</button>
+      <div id="mascot-slot"><div id="mascot-face"></div><div id="mascot-bubble"></div></div>
+    </div>
+  </section>
+</div>
+
+<!-- ===== result ===== -->
+<div id="result">
+  <div id="result-card">
+    <div id="result-maru"></div>
+    <div id="result-title"></div>
+    <div id="result-score"></div>
+    <div id="result-comment"></div>
+    <div id="rematch-note"></div>
+    <button class="big-btn" id="btn-rematch">もう一回</button>
+    <button class="big-btn secondary" id="btn-result-home">モード選択へ</button>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* Othello core engine — shared logic (also embedded into index.html).
+   Board: Array(64), index = row*8+col, row 0 = rank 1 (top), col 0 = file A.
+   Values: 0 empty, 1 black, 2 white. Initial: D5,E4 black; D4,E5 white.
+   Coordinates: file letter = col (A=0), rank number = row+1. */
+const EMPTY = 0, BLACK = 1, WHITE = 2;
+const DIRS = [-9, -8, -7, -1, 1, 7, 8, 9];
+
+function initialBoard() {
+  const b = new Array(64).fill(EMPTY);
+  b[3 * 8 + 3] = WHITE; // D4
+  b[3 * 8 + 4] = BLACK; // E4
+  b[4 * 8 + 3] = BLACK; // D5
+  b[4 * 8 + 4] = WHITE; // E5
+  return b;
+}
+function opponent(c) { return c === BLACK ? WHITE : BLACK; }
+function inBoard(r, c) { return r >= 0 && r < 8 && c >= 0 && c < 8; }
+
+/* Precomputed rays: RAYS[idx][d] = list of squares from idx in direction d. */
+const DIR_RC = [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]];
+const RAYS = [];
+for (let i = 0; i < 64; i++) {
+  const r = (i / 8) | 0, c = i % 8, per = [];
+  for (const [dr, dc] of DIR_RC) {
+    const ray = [];
+    let rr = r + dr, cc = c + dc;
+    while (inBoard(rr, cc)) { ray.push(rr * 8 + cc); rr += dr; cc += dc; }
+    per.push(ray);
+  }
+  RAYS.push(per);
+}
+
+/* flips for placing `color` at idx; returns array of flipped indices or null if illegal */
+function flipsFor(board, idx, color) {
+  if (board[idx] !== EMPTY) return null;
+  const opp = opponent(color);
+  const all = [];
+  const rays = RAYS[idx];
+  for (let d = 0; d < 8; d++) {
+    const ray = rays[d];
+    let k = 0;
+    while (k < ray.length && board[ray[k]] === opp) k++;
+    if (k > 0 && k < ray.length && board[ray[k]] === color) {
+      for (let j = 0; j < k; j++) all.push(ray[j]);
+    }
+  }
+  return all.length ? all : null;
+}
+function hasAnyMove(board, color) {
+  for (let i = 0; i < 64; i++) if (board[i] === EMPTY && flipsFor(board, i, color)) return true;
+  return false;
+}
+/* Cheap mobility count: early-exits per square on the first flipping direction. */
+function countMoves(board, color) {
+  const opp = opponent(color);
+  let n = 0;
+  for (let i = 0; i < 64; i++) {
+    if (board[i] !== EMPTY) continue;
+    const rays = RAYS[i];
+    let ok = false;
+    for (let d = 0; d < 8 && !ok; d++) {
+      const ray = rays[d];
+      let k = 0;
+      while (k < ray.length && board[ray[k]] === opp) k++;
+      if (k > 0 && k < ray.length && board[ray[k]] === color) ok = true;
+    }
+    if (ok) n++;
+  }
+  return n;
+}
+function legalMoves(board, color) {
+  const res = [];
+  for (let i = 0; i < 64; i++) if (board[i] === EMPTY && flipsFor(board, i, color)) res.push(i);
+  return res;
+}
+function applyMove(board, idx, color) {
+  const f = flipsFor(board, idx, color);
+  if (!f) return null;
+  const nb = board.slice();
+  nb[idx] = color;
+  for (const x of f) nb[x] = color;
+  return { board: nb, flips: f };
+}
+function countStones(board) {
+  let b = 0, w = 0;
+  for (const v of board) { if (v === BLACK) b++; else if (v === WHITE) w++; }
+  return { black: b, white: w };
+}
+function boardHash(board) {
+  let h = 5381;
+  for (let i = 0; i < 64; i++) h = ((h * 33) ^ (board[i] * (i + 7))) >>> 0;
+  return h.toString(36);
+}
+function sqName(idx) { return "ABCDEFGH"[idx % 8] + String(((idx / 8) | 0) + 1); }
+
+/* ---------- evaluation (medium) : also used as the common position judge ---------- */
+const POS_W = [
+  120, -20, 20, 5, 5, 20, -20, 120,
+  -20, -40, -5, -5, -5, -5, -40, -20,
+  20, -5, 15, 3, 3, 15, -5, 20,
+  5, -5, 3, 3, 3, 3, -5, 5,
+  5, -5, 3, 3, 3, 3, -5, 5,
+  20, -5, 15, 3, 3, 15, -5, 20,
+  -20, -40, -5, -5, -5, -5, -40, -20,
+  120, -20, 20, 5, 5, 20, -20, 120
+];
+const CORNERS = [0, 7, 56, 63];
+function evaluate(board, color) {
+  const opp = opponent(color);
+  const cnt = countStones(board);
+  const stones = cnt.black + cnt.white;
+  let score = 0;
+  for (let i = 0; i < 64; i++) {
+    if (board[i] === color) score += POS_W[i];
+    else if (board[i] === opp) score -= POS_W[i];
+  }
+  score += (countMoves(board, color) - countMoves(board, opp)) * 8;
+  if (stones >= 54) { // endgame: stone difference dominates
+    const diff = color === BLACK ? cnt.black - cnt.white : cnt.white - cnt.black;
+    score += diff * 12;
+  }
+  return score;
+}
+/* Lighter static evaluation for search leaves (no mobility term). */
+function staticEval(board, color) {
+  const opp = opponent(color);
+  const cnt = countStones(board);
+  const stones = cnt.black + cnt.white;
+  let score = 0;
+  for (let i = 0; i < 64; i++) {
+    if (board[i] === color) score += POS_W[i];
+    else if (board[i] === opp) score -= POS_W[i];
+  }
+  if (stones >= 50) {
+    const diff = color === BLACK ? cnt.black - cnt.white : cnt.white - cnt.black;
+    score += diff * 14;
+  }
+  return score;
+}
+/* Position judgement from Maru's (AI side `aiColor`) perspective.
+   Returns normalized score; thresholds are provisional (仮置き) values. */
+const JUDGE = { advantage: 60, bigSwing: 90, closeGame: 40, endgameFrom: 44 };
+function judgeScore(board, aiColor) { return evaluate(board, aiColor); }
+function judgeState(board, aiColor) {
+  const s = judgeScore(board, aiColor);
+  if (s >= JUDGE.advantage) return "advantage";
+  if (s <= -JUDGE.advantage) return "disadvantage";
+  return "normal";
+}
+
+/* ---------- AI ---------- */
+function aiWeak(board, color, rng) {
+  const moves = legalMoves(board, color);
+  if (!moves.length) return null;
+  const corners = moves.filter(m => CORNERS.includes(m));
+  // random-leaning: mostly random, occasionally grabs a corner (おっちょこちょい)
+  if (corners.length && rng() < 0.35) return corners[(rng() * corners.length) | 0];
+  return moves[(rng() * moves.length) | 0];
+}
+function aiMedium(board, color, rng) {
+  const moves = legalMoves(board, color);
+  if (!moves.length) return null;
+  let best = -Infinity; const bestMoves = [];
+  for (const m of moves) {
+    const r = applyMove(board, m, color);
+    const v = evaluate(r.board, color) + rng() * 2;
+    if (v > best) { best = v; bestMoves.length = 0; bestMoves.push(m); }
+    else if (v === best) bestMoves.push(m);
+  }
+  return bestMoves[(rng() * bestMoves.length) | 0];
+}
+function negamax(board, color, depth, alpha, beta) {
+  if (depth === 0) return staticEval(board, color);
+  const moves = legalMoves(board, color);
+  const opp = opponent(color);
+  if (!moves.length && !hasAnyMove(board, opp)) {
+    return staticEval(board, color);
+  }
+  if (!moves.length) return -negamax(board, opp, depth - 1, -beta, -alpha);
+  // move ordering: corners first for speed
+  moves.sort((a, b) => POS_W[b] - POS_W[a]);
+  let best = -Infinity;
+  for (const m of moves) {
+    const r = applyMove(board, m, color);
+    const v = -negamax(r.board, opp, depth - 1, -beta, -alpha);
+    if (v > best) best = v;
+    if (best > alpha) alpha = best;
+    if (alpha >= beta) break;
+  }
+  return best;
+}
+function aiStrong(board, color, rng) {
+  const moves = legalMoves(board, color);
+  if (!moves.length) return null;
+  const empties = board.filter(v => v === EMPTY).length;
+  const depth = empties <= 12 ? empties : 5;
+  let best = -Infinity; const scored = [];
+  for (const m of moves) {
+    const r = applyMove(board, m, color);
+    const v = -negamax(r.board, opponent(color), depth - 1, -Infinity, Infinity);
+    scored.push({ m, v });
+    if (v > best) best = v;
+  }
+  const tops = scored.filter(s => s.v >= best - 1e-9);
+  return tops[(rng() * tops.length) | 0].m;
+}
+function aiMove(board, color, level, rng) {
+  rng = rng || Math.random;
+  if (level === 1) return aiWeak(board, color, rng);
+  if (level === 2) return aiMedium(board, color, rng);
+  return aiStrong(board, color, rng);
+}
+
+/* ---------- event replay (S-1/S-4/S-9) ----------
+   Moves are numbered by placed-stone count starting at 1. Passes are never
+   recorded; they are derived from the position by both sides. */
+function replayMoves(moves) {
+  // moves: array of {n, sq, by(deviceId), color}
+  const sorted = moves.slice().sort((a, b) => a.n - b.n);
+  let board = initialBoard();
+  const applied = [];
+  for (const mv of sorted) {
+    if (mv.n !== applied.length + 1) return { ok: false, reason: "gap", at: mv.n, board, applied };
+    // derive turn incl. passes
+    let turn = applied.length % 2 === 0 ? BLACK : WHITE;
+    // turn alternates by move number parity only if no pass occurred; instead derive:
+    turn = deriveTurn(board, applied);
+    if (mv.color !== turn) return { ok: false, reason: "wrong-color", at: mv.n, board, applied };
+    const r = applyMove(board, mv.sq, mv.color);
+    if (!r) return { ok: false, reason: "illegal", at: mv.n, board, applied };
+    board = r.board;
+    applied.push(mv);
+  }
+  return { ok: true, board, applied, turn: deriveTurn(board, applied), finished: isFinished(board) };
+}
+function deriveTurn(board, applied) {
+  // after k moves, the side to move is determined by replaying passes:
+  let turn = BLACK;
+  let b = initialBoard();
+  for (const mv of applied) {
+    if (!legalMoves(b, turn).length) turn = opponent(turn); // pass
+    const r = applyMove(b, mv.sq, turn);
+    b = r.board;
+    turn = opponent(turn);
+  }
+  if (!legalMoves(b, turn).length) turn = opponent(turn); // pending pass
+  return turn;
+}
+function isFinished(board) {
+  return !hasAnyMove(board, BLACK) && !hasAnyMove(board, WHITE);
+}
+
+if (typeof module !== "undefined") {
+  module.exports = { EMPTY, BLACK, WHITE, initialBoard, opponent, flipsFor, legalMoves, applyMove, countStones, boardHash, sqName, evaluate, judgeScore, judgeState, JUDGE, aiMove, replayMoves, deriveTurn, isFinished, CORNERS };
+}
+
+/* ===== Character "Maru" : SVG faces (design 案A: stone-motif round face) =====
+   States (AI mode, 7 + good-move split): normal, advantage, disadvantage,
+   goodself, goodopp, win, lose, draw. Mascot states (net mode):
+   idle, close, reversal, endblack, endwhite, drawm. */
+function maruFace(state) {
+  var eyes = "", brows = "", mouth = "", extra = "", faceCls = "";
+  switch (state) {
+    case "advantage":
+      eyes = '<path d="M31 46 H45" stroke="#263238" stroke-width="3.4" stroke-linecap="round"/>' +
+             '<circle cx="62" cy="46" r="3.6" fill="#263238"/>';
+      brows = '<path d="M55 36 Q62 32 69 36" stroke="#263238" stroke-width="2.6" fill="none" stroke-linecap="round"/>';
+      mouth = '<path d="M40 59 Q52 68 63 57" stroke="#263238" stroke-width="3" fill="none" stroke-linecap="round"/>';
+      break;
+    case "disadvantage":
+      eyes = '<circle cx="38" cy="49" r="3.4" fill="#263238"/><circle cx="62" cy="49" r="3.4" fill="#263238"/>';
+      brows = '<path d="M31 39 L45 44 M69 39 L55 44" stroke="#263238" stroke-width="2.6" stroke-linecap="round"/>';
+      mouth = '<path d="M40 65 L50 59 L60 65" stroke="#263238" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>';
+      extra = '<path d="M80 34 C84 40 86 44 86 48 a6 6 0 1 1 -12 0 C74 44 76 40 80 34 Z" fill="#4fc3f7"/>';
+      break;
+    case "goodself":
+      eyes = '<circle cx="38" cy="45" r="5" fill="#263238"/><circle cx="62" cy="45" r="5" fill="#263238"/>';
+      brows = '<path d="M31 34 Q38 30 45 34 M55 34 Q62 30 69 34" stroke="#263238" stroke-width="2.6" fill="none" stroke-linecap="round"/>';
+      mouth = '<path d="M37 57 Q50 75 63 57 Z" fill="#263238"/>';
+      extra = '<text x="80" y="30" font-size="24" font-weight="800" fill="#f57f17">!</text>';
+      faceCls = "maru-anim-bounce";
+      break;
+    case "goodopp":
+      eyes = '<circle cx="38" cy="45" r="5" fill="#263238"/><circle cx="62" cy="45" r="5" fill="#263238"/>';
+      brows = '<path d="M31 34 Q38 30 45 34 M55 34 Q62 30 69 34" stroke="#263238" stroke-width="2.6" fill="none" stroke-linecap="round"/>';
+      mouth = '<circle cx="50" cy="62" r="4.4" fill="none" stroke="#263238" stroke-width="3"/>';
+      extra = '<text x="76" y="30" font-size="19" font-weight="800" fill="#f57f17">!?</text>';
+      faceCls = "maru-anim-lean";
+      break;
+    case "win":
+      eyes = '<path d="M30 47 Q38 39 46 47 M54 47 Q62 39 70 47" stroke="#263238" stroke-width="3.4" fill="none" stroke-linecap="round"/>';
+      mouth = '<path d="M35 57 Q50 77 65 57 Z" fill="#263238"/>';
+      extra = '<path class="maru-star" d="M14 20 l2.4 5.2 5.6.7 -4.1 3.9 1.1 5.6 -5 -2.8 -5 2.8 1.1 -5.6 -4.1 -3.9 5.6 -.7 Z" fill="#ffca28"/>' +
+              '<path class="maru-star" d="M84 14 l1.8 3.9 4.2.5 -3.1 2.9.8 4.2 -3.7 -2.1 -3.7 2.1.8 -4.2 -3.1 -2.9 4.2 -.5 Z" fill="#ffca28"/>' +
+              '<path d="M10 64 Q2 50 9 41 M90 64 Q98 50 91 41" stroke="#263238" stroke-width="3.4" fill="none" stroke-linecap="round"/>';
+      faceCls = "maru-anim-bounce";
+      break;
+    case "lose":
+      eyes = '<path d="M32 40 L44 52 M44 40 L32 52 M56 40 L68 52 M68 40 L56 52" stroke="#263238" stroke-width="3.2" stroke-linecap="round"/>';
+      brows = '<path d="M31 33 L45 38 M69 33 L55 38" stroke="#263238" stroke-width="2.6" stroke-linecap="round"/>';
+      mouth = '<path d="M38 65 Q44 61 50 65 Q56 69 62 65" stroke="#263238" stroke-width="3" fill="none" stroke-linecap="round"/>';
+      faceCls = "maru-anim-sink";
+      break;
+    case "draw":
+      eyes = '<path d="M30 45 Q38 50 46 45 M54 45 Q62 50 70 45" stroke="#263238" stroke-width="3.2" fill="none" stroke-linecap="round"/>';
+      mouth = '<path d="M42 60 Q50 65 58 60" stroke="#263238" stroke-width="3" fill="none" stroke-linecap="round"/>';
+      extra = '<text x="79" y="29" font-size="17" font-weight="800" fill="#78909c">=</text>';
+      break;
+    default: /* normal */
+      eyes = '<g class="maru-blink"><circle cx="38" cy="46" r="3.6" fill="#263238"/><circle cx="62" cy="46" r="3.6" fill="#263238"/></g>';
+      mouth = '<path d="M42 59 Q50 65 58 59" stroke="#263238" stroke-width="3" fill="none" stroke-linecap="round"/>';
+  }
+  return '<svg viewBox="0 0 100 100" class="' + faceCls + '" aria-label="マル">' +
+    '<path d="M50 2 A48 48 0 0 0 50 98 Z" fill="#212121"/>' +
+    '<path d="M50 2 A48 48 0 0 1 50 98 Z" fill="#fafafa"/>' +
+    '<circle cx="50" cy="50" r="47" fill="none" stroke="#90a4ae" stroke-width="1.6"/>' +
+    '<circle cx="50" cy="50" r="36" fill="#fff7ea" stroke="#d7ccc8" stroke-width="1.4"/>' +
+    brows + eyes + mouth + extra + '</svg>';
+}
+/* Mascot (net mode): same face + two small flags (black disc / white disc). */
+function maruMascot(state) {
+  var faceState = "normal", anim = "", leftFlagY = 30, rightFlagY = 30;
+  if (state === "close") { faceState = "goodopp"; }
+  else if (state === "reversal") { faceState = "goodopp"; anim = "maru-anim-bounce"; }
+  else if (state === "endblack") { faceState = "win"; leftFlagY = 16; }
+  else if (state === "endwhite") { faceState = "win"; rightFlagY = 16; }
+  else if (state === "drawm") { faceState = "draw"; leftFlagY = 18; rightFlagY = 18; }
+  var flags =
+    '<path d="M9 78 V' + (leftFlagY + 10) + '" stroke="#795548" stroke-width="2.6" stroke-linecap="round"/>' +
+    '<circle cx="9" cy="' + leftFlagY + '" r="7.5" fill="#212121"/>' +
+    '<path d="M91 78 V' + (rightFlagY + 10) + '" stroke="#795548" stroke-width="2.6" stroke-linecap="round"/>' +
+    '<circle cx="91" cy="' + rightFlagY + '" r="7.5" fill="#ffffff" stroke="#90a4ae" stroke-width="1.4"/>';
+  var inner = maruFace(faceState).replace(/^<svg /, '<svg x="8" y="6" width="84" height="84" ');
+  return '<svg viewBox="0 0 100 100" class="' + anim + '" aria-label="応援するマル">' + flags + inner + '</svg>';
+}
+
+/* ===== Comments (difficulty x scene) — kept as data, separate from logic ===== */
+var COMMENTS = {
+  1: { start: "よろしくね！がんばっちゃうよ〜", win: "やったー！勝っちゃった！…まぐれかも？",
+       lose: "あれれ？負けちゃった。強いね！", draw: "おそろいだ！なかよしだね",
+       goodself: "えっへん！すごいでしょ", goodopp: "わわっ、じょうず！",
+       advantage: "なんだか調子いいかも〜", disadvantage: "あれれ、まずいかも…" },
+  2: { start: "よろしくお願いします。隅の取り合いになりそうですね", win: "今回は私の勝ちです。またお願いします",
+       lose: "お見事でした。完敗です", draw: "引き分けですね。互角でした",
+       goodself: "隅を取れました。ここは大きいです", goodopp: "いい手ですね。隅は渡したくなかったのですが",
+       advantage: "少しこちらが有利でしょうか", disadvantage: "形勢はやや不利です。ここから立て直します" },
+  3: { start: "始めよう", win: "私の勝ちだ", lose: "……参った", draw: "互角か",
+       goodself: "当然だ", goodopp: "ほう", advantage: "", disadvantage: "" }
+};
+var MASCOT_LINES = {
+  start: "どっちもがんばれ！", close: "いい勝負！", reversal: "ひっくり返った！",
+  end: "おめでとう！ナイスファイト！", draw: "どっちもすごい！"
+};
+
+/* ===== shared UI + AI mode ===== */
+var $ = function (id) { return document.getElementById(id); };
+var PROTO = 1;
+
+function getDeviceId() {
+  var id = null;
+  try { id = localStorage.getItem("othello-device-id"); } catch (e) {}
+  if (!id) {
+    id = "d" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    try { localStorage.setItem("othello-device-id", id); } catch (e) {}
+  }
+  return id;
+}
+var DEVICE_ID = getDeviceId();
+
+var settings = { level: 2, side: 1 };
+try {
+  var saved = JSON.parse(localStorage.getItem("othello-settings") || "null");
+  if (saved && saved.level >= 1 && saved.level <= 3 && (saved.side === 1 || saved.side === 2)) settings = saved;
+} catch (e) {}
+function saveSettings() { try { localStorage.setItem("othello-settings", JSON.stringify(settings)); } catch (e) {} }
+
+function showScreen(name) {
+  ["home", "lobby", "game"].forEach(function (s) {
+    $("screen-" + s).classList.toggle("active", s === name);
+  });
+}
+
+/* ---------- game state ---------- */
+var G = {
+  mode: null,            // 'ai' | 'net'
+  board: initialBoard(), turn: BLACK, lastIdx: -1,
+  busy: false, over: false,
+  playerColor: BLACK, aiColor: WHITE,
+  onRematch: null
+};
+var cells = [];
+function buildBoard() {
+  var bd = $("board");
+  bd.innerHTML = ""; cells = [];
+  for (var i = 0; i < 64; i++) {
+    var d = document.createElement("div");
+    d.className = "cell";
+    (function (idx) { d.addEventListener("click", function () { onCellTap(idx); }); })(i);
+    bd.appendChild(d); cells.push(d);
+  }
+}
+function currentHints() {
+  if (G.over || G.busy) return [];
+  if (G.mode === "ai") return G.turn === G.playerColor ? legalMoves(G.board, G.turn) : [];
+  if (G.mode === "net") return netMyTurn() ? legalMoves(G.board, G.turn) : [];
+  return [];
+}
+function render() {
+  var hints = currentHints();
+  for (var i = 0; i < 64; i++) {
+    var v = G.board[i], cell = cells[i], html = "";
+    if (v !== EMPTY) html += '<div class="disc ' + (v === BLACK ? "b" : "w") + '"></div>';
+    else if (hints.indexOf(i) >= 0) html += '<div class="hint"></div>';
+    if (i === G.lastIdx && v !== EMPTY) html += '<div class="lastmark"></div>';
+    cell.innerHTML = html;
+    cell.classList.toggle("mine-turn", hints.indexOf(i) >= 0);
+  }
+  var cnt = countStones(G.board);
+  $("cnt-b").textContent = cnt.black;
+  $("cnt-w").textContent = cnt.white;
+  $("chip-b").classList.toggle("turn", G.turn === BLACK && !G.over);
+  $("chip-w").classList.toggle("turn", G.turn === WHITE && !G.over);
+  var tl = "";
+  if (!G.over) {
+    if (G.mode === "ai") tl = G.turn === G.playerColor ? "あなたの番です" : "マルの番です";
+    else if (G.mode === "net") tl = netTurnLabel();
+  }
+  $("turn-label").textContent = tl;
+}
+var bannerTimer = null;
+function showBanner(text, ms) {
+  var b = $("banner");
+  b.textContent = text;
+  b.classList.add("show");
+  if (bannerTimer) clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(function () { b.classList.remove("show"); }, ms || 1500);
+}
+function setPassNote(text) { $("pass-note").textContent = text || ""; }
+
+/* ---------- Maru (AI mode) ---------- */
+var maruMood = "normal";         // hysteresis state: normal | advantage | disadvantage
+var bubbleTimer = null, lastMidCommentAt = 0;
+function setMaruFace(state) { $("maru-slot").innerHTML = maruFace(state); }
+function showComment(scene, force) {
+  var line = (COMMENTS[settings.level] || {})[scene] || "";
+  if (!line) return;
+  var now = Date.now();
+  var midGame = ["goodself", "goodopp", "advantage", "disadvantage"].indexOf(scene) >= 0;
+  if (midGame && !force) {
+    if (now - lastMidCommentAt < 6000) return;   // provisional min interval: 6s
+    lastMidCommentAt = now;
+  }
+  var bub = $("bubble");
+  bub.textContent = line;
+  bub.classList.add("show");
+  if (bubbleTimer) clearTimeout(bubbleTimer);
+  bubbleTimer = setTimeout(function () { bub.classList.remove("show"); }, 3500); // provisional: 3.5s
+}
+function judgeMoodUpdate() {
+  var s = judgeScore(G.board, G.aiColor);
+  if (maruMood === "normal") {
+    if (s >= JUDGE.advantage) maruMood = "advantage";
+    else if (s <= -JUDGE.advantage) maruMood = "disadvantage";
+  } else if (maruMood === "advantage") {
+    if (s <= -JUDGE.advantage) maruMood = "disadvantage";
+    else if (s < JUDGE.advantage - 20) maruMood = "normal";
+  } else if (maruMood === "disadvantage") {
+    if (s >= JUDGE.advantage) maruMood = "advantage";
+    else if (s > -JUDGE.advantage + 20) maruMood = "normal";
+  }
+  return maruMood;
+}
+var reactionTimer = null;
+function maruReact(scene) { // 'goodself' | 'goodopp' | null -> mood face
+  if (reactionTimer) { clearTimeout(reactionTimer); reactionTimer = null; }
+  if (scene) {
+    setMaruFace(scene);
+    showComment(scene);
+    reactionTimer = setTimeout(function () { setMaruFace(judgeMoodUpdate()); }, 1700);
+  } else {
+    var before = maruMood;
+    var after = judgeMoodUpdate();
+    setMaruFace(after);
+    if (after !== before && (after === "advantage" || after === "disadvantage")) showComment(after);
+  }
+}
+
+/* ---------- AI game flow ---------- */
+var aiHistory = [];   // {boardBefore, mover}
+var aiTimer = null;
+function startAiGame() {
+  if (typeof netLeaveRoom === "function" && G.mode === "net") netLeaveRoom();
+  G.mode = "ai";
+  G.board = initialBoard(); G.turn = BLACK; G.lastIdx = -1;
+  G.busy = false; G.over = false;
+  G.playerColor = settings.side; G.aiColor = opponent(settings.side);
+  aiHistory = [];
+  maruMood = "normal";
+  $("maru-name").textContent = "マル（" + ["", "弱い", "中", "強い"][settings.level] + "）";
+  $("maru-slot").style.display = "";
+  $("mascot-slot").style.display = "none";
+  $("btn-undo").style.display = "";
+  $("btn-quit").style.display = "";
+  $("btn-resign").style.display = "none";
+  $("conn-label").textContent = "";
+  setMaruFace("normal");
+  setPassNote("");
+  hideResult();
+  showScreen("game");
+  render();
+  showComment("start", true);
+  if (G.aiColor === BLACK) scheduleAiMove();
+}
+function scheduleAiMove() {
+  G.busy = true; render();
+  aiTimer = setTimeout(doAiMove, 500);
+}
+function doAiMove() {
+  if (G.mode !== "ai" || G.over) return;
+  var before = judgeScore(G.board, G.aiColor);
+  var m = aiMove(G.board, G.turn, settings.level, Math.random);
+  if (m === null) { G.busy = false; advanceTurn(); return; }
+  aiHistory.push({ boardBefore: G.board.slice(), mover: G.aiColor });
+  var r = applyMove(G.board, m, G.aiColor);
+  G.board = r.board; G.lastIdx = m;
+  var after = judgeScore(G.board, G.aiColor);
+  var corner = CORNERS.indexOf(m) >= 0;
+  G.busy = false;
+  render();
+  if (corner || after - before >= JUDGE.bigSwing) maruReact("goodself"); else maruReact(null);
+  advanceTurn();
+}
+function aiPlayerMove(idx) {
+  if (G.busy || G.over || G.turn !== G.playerColor) return;
+  var r = applyMove(G.board, idx, G.playerColor);
+  if (!r) return; // illegal tap: nothing happens
+  var before = judgeScore(G.board, G.aiColor);
+  aiHistory.push({ boardBefore: G.board.slice(), mover: G.playerColor });
+  G.board = r.board; G.lastIdx = idx;
+  var after = judgeScore(G.board, G.aiColor);
+  var corner = CORNERS.indexOf(idx) >= 0;
+  render();
+  if (corner || before - after >= JUDGE.bigSwing) maruReact("goodopp"); else maruReact(null);
+  advanceTurn();
+}
+/* shared by AI mode: after a move, decide pass / next turn / finish */
+function advanceTurn() {
+  var cur = G.turn, nxt = opponent(cur);
+  if (legalMoves(G.board, nxt).length) {
+    G.turn = nxt; setPassNote(""); render();
+    if (G.mode === "ai" && G.turn === G.aiColor && !G.over) scheduleAiMove();
+    return;
+  }
+  if (legalMoves(G.board, cur).length) {
+    // next player passes
+    var who = G.mode === "ai"
+      ? (nxt === G.playerColor ? "あなた" : "マル")
+      : (nxt === BLACK ? "黒" : "白");
+    showBanner(who + "はパスしました", 1500);
+    setPassNote(who + "はパスしました");
+    G.turn = cur; render();
+    if (G.mode === "ai" && G.turn === G.aiColor && !G.over) scheduleAiMove();
+    return;
+  }
+  finishAiGame();
+}
+function finishAiGame() {
+  G.over = true; render();
+  var cnt = countStones(G.board);
+  var mine = G.playerColor === BLACK ? cnt.black : cnt.white;
+  var his = G.playerColor === BLACK ? cnt.white : cnt.black;
+  var scene, title, face;
+  if (mine > his) { scene = "lose"; title = "あなたの勝ち！"; face = "lose"; }
+  else if (his > mine) { scene = "win"; title = "マルの勝ち"; face = "win"; }
+  else { scene = "draw"; title = "引き分け"; face = "draw"; }
+  showBanner("対局終了", 1100);
+  setTimeout(function () {
+    showResult({
+      title: title,
+      score: "黒 " + cnt.black + " ― 白 " + cnt.white,
+      faceHTML: maruFace(face),
+      comment: (COMMENTS[settings.level] || {})[scene] || "",
+      rematchLabel: "もう一回"
+    });
+  }, 1000);
+}
+function aiUndo() {
+  if (G.mode !== "ai" || G.busy || G.over) return;
+  // restore to just before the player's most recent move (design: 一組で戻す)
+  var cut = -1;
+  for (var i = aiHistory.length - 1; i >= 0; i--) {
+    if (aiHistory[i].mover === G.playerColor) { cut = i; break; }
+  }
+  if (cut < 0) return;
+  G.board = aiHistory[cut].boardBefore.slice();
+  aiHistory.length = cut;
+  G.turn = G.playerColor; G.lastIdx = -1;
+  maruMood = "normal";
+  setMaruFace("normal");
+  setPassNote("");
+  render();
+}
+
+/* ---------- result overlay ---------- */
+function showResult(o) {
+  $("result-title").textContent = o.title;
+  $("result-score").textContent = o.score;
+  $("result-maru").innerHTML = o.faceHTML || "";
+  $("result-comment").textContent = o.comment || "";
+  $("rematch-note").textContent = "";
+  $("btn-rematch").textContent = o.rematchLabel || "もう一回";
+  $("btn-rematch").disabled = false;
+  $("result").classList.add("show");
+}
+function hideResult() { $("result").classList.remove("show"); }
+
+/* ---------- cell tap dispatch ---------- */
+function onCellTap(idx) {
+  if (G.mode === "ai") aiPlayerMove(idx);
+  else if (G.mode === "net") netCellTap(idx);
+}
+
+/* ---------- wiring ---------- */
+function refreshSeg() {
+  Array.prototype.forEach.call($("seg-level").children, function (b) {
+    b.classList.toggle("on", Number(b.dataset.level) === settings.level);
+  });
+  Array.prototype.forEach.call($("seg-side").children, function (b) {
+    b.classList.toggle("on", Number(b.dataset.side) === settings.side);
+  });
+}
+function initApp() {
+  buildBoard();
+  $("home-maru").innerHTML = maruFace("normal");
+  $("home-maru").firstChild.style.width = "110px";
+  $("home-maru").firstChild.style.height = "110px";
+  refreshSeg();
+  $("btn-settings-toggle").addEventListener("click", function () {
+    var s = $("settings");
+    s.style.display = s.style.display === "none" ? "" : "none";
+  });
+  Array.prototype.forEach.call($("seg-level").children, function (b) {
+    b.addEventListener("click", function () { settings.level = Number(b.dataset.level); saveSettings(); refreshSeg(); });
+  });
+  Array.prototype.forEach.call($("seg-side").children, function (b) {
+    b.addEventListener("click", function () { settings.side = Number(b.dataset.side); saveSettings(); refreshSeg(); });
+  });
+  $("btn-ai-start").addEventListener("click", startAiGame);
+  $("btn-undo").addEventListener("click", aiUndo);
+  $("btn-quit").addEventListener("click", function () {
+    if (G.mode !== "ai") return;
+    if (aiTimer) clearTimeout(aiTimer);
+    G.mode = null; hideResult(); showScreen("home");
+  });
+  $("btn-game-home").addEventListener("click", function () {
+    if (aiTimer) clearTimeout(aiTimer);
+    if (G.mode === "net" && typeof netLeaveRoom === "function") netLeaveRoom();
+    G.mode = null; hideResult(); showScreen("home");
+  });
+  $("btn-result-home").addEventListener("click", function () {
+    if (G.mode === "net" && typeof netLeaveRoom === "function") netLeaveRoom();
+    G.mode = null; hideResult(); showScreen("home");
+  });
+  $("btn-rematch").addEventListener("click", function () {
+    if (G.mode === "ai") { hideResult(); startAiGame(); }
+    else if (G.mode === "net" && typeof netRematch === "function") netRematch();
+  });
+}
+document.addEventListener("DOMContentLoaded", function () {
+  initApp();
+  if (typeof netInit === "function") netInit();
+});
+
+/* ===== Net play: MQTT event-sourced sync (S-1..S-12) =====
+   Brokers: EMQX / HiveMQ / Mosquitto (same as golf app, case 51).
+   Moves are stored one per retained topic (room/game/move/<n>) and the
+   position is rebuilt by replay. Passes are derived, never sent (S-4/S-7).
+   A move is "confirmed" when the opponent's ack carries the same board
+   hash (S-6). Device IDs are identifiers, not secrets (design part 2). */
+var BROKERS = [
+  "wss://broker.emqx.io:8084/mqtt",
+  "wss://broker.hivemq.com:8884/mqtt",
+  "wss://test.mosquitto.org:8081"
+];
+var NET = null;
+function netFreshState() {
+  return {
+    clients: [], code: null, game: 1,
+    meta: {}, seats: {}, fin: {}, next: {}, presence: {},
+    moves: {}, acks: {}, rematch: {},       // per-broker stores: [bi] -> {...}
+    started: false, over: false, unknown: false, conflict: false,
+    collecting: false, collectTimer: null,
+    pending: null,                          // {n, sq, sentAt, echoed}
+    lastMascotKey: "", closeShown: false,
+    hbTimer: null, watchTimer: null,
+    resignedBy: null
+  };
+}
+function topicBase() { return "maruothello/v1/" + NET.code; }
+function myColorNet() {
+  var s = chosenSeats();
+  if (!s) return 0;
+  if (s.black === DEVICE_ID) return BLACK;
+  if (s.white === DEVICE_ID) return WHITE;
+  return 0;
+}
+function anyConnected() { return NET && NET.clients.some(function (c) { return c.connected; }); }
+
+/* ----- majority choice across brokers (3-broker cross-check, S-1) ----- */
+function majorityPayload(storeObj) {
+  var counts = {}, vals = {};
+  Object.keys(storeObj).forEach(function (bi) {
+    var p = storeObj[bi];
+    if (!p) return;
+    var k = JSON.stringify(p);
+    counts[k] = (counts[k] || 0) + 1; vals[k] = p;
+  });
+  var best = null, bestN = 0, tie = false;
+  Object.keys(counts).forEach(function (k) {
+    if (counts[k] > bestN) { bestN = counts[k]; best = vals[k]; tie = false; }
+    else if (counts[k] === bestN) tie = true;
+  });
+  if (tie) return null;
+  return best;
+}
+function chosenMeta() { return NET ? majorityPayload(NET.meta) : null; }
+function chosenSeats() { return NET ? majorityPayload(NET.seats) : null; }
+function chosenFin() { return NET ? majorityPayload(NET.fin) : null; }
+function chosenNext() { return NET ? majorityPayload(NET.next) : null; }
+/* Move records are selected by validation in netRecompute (seat + legality
+   + resulting-hash match), not by broker majority. */
+function chosenAck(n) {
+  var found = null;
+  Object.keys(NET.acks).forEach(function (bi) {
+    var a = (NET.acks[bi] || {})[n];
+    if (a && a.by !== DEVICE_ID) found = a;
+  });
+  return found;
+}
+
+/* ----- MQTT plumbing ----- */
+var mqttLibPromise = null;
+function loadMqttLib() {
+  if (window.mqtt) return Promise.resolve();
+  if (mqttLibPromise) return mqttLibPromise;
+  var urls = [
+    "https://cdn.jsdelivr.net/npm/mqtt@5.17.0/dist/mqtt.min.js",
+    "https://unpkg.com/mqtt@5.17.0/dist/mqtt.min.js"
+  ];
+  mqttLibPromise = new Promise(function (resolve, reject) {
+    var i = 0;
+    (function next() {
+      if (i >= urls.length) return reject(new Error("mqtt load failed"));
+      var sc = document.createElement("script");
+      sc.src = urls[i++];
+      sc.onload = function () { window.mqtt ? resolve() : next(); };
+      sc.onerror = next;
+      document.head.appendChild(sc);
+    })();
+  });
+  return mqttLibPromise;
+}
+function netPublish(topic, obj, retain) {
+  if (!NET) return;
+  var payload = JSON.stringify(obj);
+  NET.clients.forEach(function (c) {
+    if (c.connected) {
+      try { c.client.publish(topic, payload, { qos: 1, retain: !!retain }, function () {}); } catch (e) {}
+    }
+  });
+}
+function netConnect(code, onReady) {
+  loadMqttLib().then(function () {
+    NET.clients = BROKERS.map(function (url, bi) {
+      var willTopic = topicBase() + "/presence/" + DEVICE_ID;
+      var client = mqtt.connect(url, {
+        clientId: "othello-" + DEVICE_ID + "-b" + bi + "-" + Math.random().toString(36).slice(2, 6),
+        clean: true, reconnectPeriod: 2500, connectTimeout: 12000,
+        will: { topic: willTopic, payload: JSON.stringify({ online: false, at: Date.now() }), qos: 1, retain: true }
+      });
+      var holder = { client: client, connected: false, bi: bi };
+      client.on("connect", function () {
+        holder.connected = true;
+        client.subscribe(topicBase() + "/#", { qos: 1 });
+        netPublishPresence();
+        if (onReady) onReady();
+        netRecompute();
+      });
+      client.on("close", function () { holder.connected = false; netUpdateConnLabel(); });
+      client.on("offline", function () { holder.connected = false; netUpdateConnLabel(); });
+      client.on("message", function (topic, payload) { netOnMessage(bi, topic, payload.toString()); });
+      return holder;
+    });
+    NET.hbTimer = setInterval(netPublishPresence, 15000);
+    NET.watchTimer = setInterval(netUpdateConnLabel, 5000);
+  }).catch(function () {
+    setLobbyStatus("通信の準備に失敗しました。電波の良い場所で開き直してください。");
+  });
+}
+function netPublishPresence() {
+  if (!NET || !NET.code) return;
+  netPublish(topicBase() + "/presence/" + DEVICE_ID, { online: true, at: Date.now() }, true);
+}
+function opponentPresence() {
+  var s = chosenSeats(); if (!s) return null;
+  var oppId = s.black === DEVICE_ID ? s.white : s.black;
+  if (!oppId) return null;
+  var best = null;
+  Object.keys(NET.presence).forEach(function (bi) {
+    var p = (NET.presence[bi] || {})[oppId];
+    if (p && (!best || p.at > best.at)) best = p;
+  });
+  return best;
+}
+function opponentOffline() {
+  var p = opponentPresence();
+  if (!p) return false;
+  if (p.online === false) return true;
+  return Date.now() - p.at > 40000; // provisional threshold
+}
+function netUpdateConnLabel() {
+  if (!NET || G.mode !== "net") return;
+  var el = $("conn-label");
+  if (!anyConnected()) el.textContent = "接続が切れています…再接続しています";
+  else if (NET.unknown) el.textContent = "状態が一致しません（操作を止めています）";
+  else if (opponentOffline()) el.textContent = "相手が切断中です";
+  else el.textContent = "接続中";
+}
+
+/* ----- message handling ----- */
+function netOnMessage(bi, topic, text) {
+  if (!NET) return;
+  var parts = topic.split("/");
+  // maruothello/v1/<code>/...
+  var rest = parts.slice(3);
+  var obj = null;
+  try { obj = JSON.parse(text); } catch (e) { return; }
+  var store = function (bucket) { (NET[bucket][bi] = NET[bucket][bi] || {}); return NET[bucket][bi]; };
+  if (rest[0] === "meta") NET.meta[bi] = obj;
+  else if (rest[0] === "seats") NET.seats[bi] = obj;
+  else if (rest[0] === "next") NET.next[bi] = obj;
+  else if (rest[0] === "presence" && rest[1]) store("presence")[rest[1]] = obj;
+  else if (rest[0] === "g" + NET.game && rest[1] === "move" && rest[2]) store("moves")[rest[2]] = obj;
+  else if (rest[0] === "g" + NET.game && rest[1] === "ack" && rest[2]) store("acks")[rest[2]] = obj;
+  else if (rest[0] === "g" + NET.game && rest[1] === "fin") NET.fin[bi] = obj;
+  else if (rest[0] === "g" + NET.game && rest[1] === "rematch" && rest[2]) store("rematch")[rest[2]] = obj;
+  else return;
+  netRecompute();
+}
+
+/* ----- core recompute: rebuild position from the move records ----- */
+function netRecompute() {
+  if (!NET || !NET.code) return;
+  var meta = chosenMeta();
+  var seats = chosenSeats();
+
+  /* version exchange (S-5) */
+  if (meta && meta.proto !== PROTO) {
+    setLobbyStatus("アプリの版が違います。ページを再読み込みしてください。");
+    return;
+  }
+
+  /* next game transition (S-11) */
+  var nx = chosenNext();
+  if (nx && nx.game === NET.game + 1 && NET.over) {
+    netStartGameNumber(nx.game);
+    return;
+  }
+
+  if (!seats) return;
+  var myColor = myColorNet();
+
+  /* full room opened by a third device: no board (Dai decision 2026-12-04) */
+  if (seats.black && seats.white && myColor === 0) {
+    if (!NET.started) setLobbyStatus("このルームは対局中です。");
+    return;
+  }
+
+  /* seat claim by joiner */
+  if (seats.black && !seats.white && myColor === 0 && meta) {
+    netClaimWhiteSeat(seats);
+    return;
+  }
+
+  if (!(seats.black && seats.white)) {
+    if (NET.role === "creator") $("create-status").textContent = "相手の入室を待っています…";
+    return;
+  }
+
+  if (!NET.started) netEnterGameScreen();
+
+  /* Rebuild from records. For each move number, broker copies may disagree;
+     a candidate counts only if it (a) comes from the seat holder (S-3),
+     (b) is a legal move for the derived turn, and (c) its claimed resulting
+     hash matches the replayed position (S-6). Exactly one valid square per
+     move number must remain; anything else is treated as unknown state. */
+  var perN = {};
+  Object.keys(NET.moves).forEach(function (bi) {
+    var mm = NET.moves[bi] || {};
+    Object.keys(mm).forEach(function (n) { (perN[n] = perN[n] || []).push(mm[n]); });
+  });
+  var maxN = 0;
+  Object.keys(perN).forEach(function (n) { if (Number(n) > maxN) maxN = Number(n); });
+  var vBoard = initialBoard(), accepted = [], vStatus = "ok";
+  for (var vn = 1; vn <= maxN; vn++) {
+    var cands = perN[vn];
+    if (!cands) { vStatus = "gap"; break; }
+    var vTurn = deriveTurn(vBoard, accepted);
+    var validBySq = {};
+    cands.forEach(function (p) {
+      var holder = p.color === BLACK ? seats.black : seats.white;
+      if (p.by !== holder || p.color !== vTurn) return;
+      var rr = applyMove(vBoard, p.sq, p.color);
+      if (!rr) return;
+      if (p.after && p.after !== boardHash(rr.board)) return;
+      validBySq[p.sq] = p;
+    });
+    var sqs = Object.keys(validBySq);
+    if (sqs.length === 1) {
+      var chosenMv = validBySq[sqs[0]];
+      accepted.push(chosenMv);
+      vBoard = applyMove(vBoard, chosenMv.sq, chosenMv.color).board;
+    } else if (sqs.length === 0) { vStatus = "invalid"; break; }
+    else { vStatus = "conflict"; break; }
+  }
+  if (vStatus !== "ok") {
+    if (NET.collecting) return; // records may still be arriving
+    NET.unknown = true; if (vStatus === "conflict") NET.conflict = true;
+    netShowUnknown(); return;
+  }
+  var rep = { ok: true, board: vBoard, applied: accepted, turn: deriveTurn(vBoard, accepted), finished: isFinished(vBoard) };
+  NET.unknown = false;
+
+  /* my pending move resolution (S-9) */
+  if (NET.pending) {
+    var rec = null;
+    accepted.forEach(function (mv) { if (mv.n === NET.pending.n) rec = mv; });
+    if (rec && rec.by === DEVICE_ID && rec.sq === NET.pending.sq) {
+      NET.pending.echoed = true;
+    } else if (!NET.collecting && Date.now() - NET.pending.sentAt > 4000) {
+      NET.pending = null;
+      setPassNote("その手は届いていません。もう一度打ってください");
+    }
+  }
+
+  var prevCount = countStones(G.board).black + countStones(G.board).white;
+  G.board = rep.board; G.turn = rep.turn; G.over = false;
+  var last = rep.applied[rep.applied.length - 1];
+  G.lastIdx = last ? last.sq : -1;
+  var newCount = countStones(G.board).black + countStones(G.board).white;
+  if (newCount > prevCount && NET.started) netMascotOnMove(rep);
+
+  /* verify each move's claimed resulting hash; ack opponent moves (S-6) */
+  var hashMismatch = false;
+  rep.applied.forEach(function (mv) {
+    var sub = replayMoves(rep.applied.filter(function (x) { return x.n <= mv.n; }));
+    var h = boardHash(sub.board);
+    if (mv.after && mv.after !== h) hashMismatch = true;
+    if (mv.by !== DEVICE_ID) {
+      var mine = null;
+      Object.keys(NET.acks).forEach(function (bi) { var a = (NET.acks[bi] || {})[mv.n]; if (a && a.by === DEVICE_ID) mine = a; });
+      if (!mine || mine.hash !== h) {
+        netPublish(topicBase() + "/g" + NET.game + "/ack/" + mv.n, { n: mv.n, by: DEVICE_ID, hash: h }, true);
+      }
+    }
+  });
+  if (hashMismatch) { NET.unknown = true; netShowUnknown(); return; }
+  if (last && last.by === DEVICE_ID) {
+    var ack = chosenAck(last.n);
+    if (ack && ack.hash !== boardHash(G.board)) { NET.unknown = true; netShowUnknown(); return; }
+  }
+
+  render();
+  netUpdateConnLabel();
+
+  /* resignation (S-12) */
+  var fin = chosenFin();
+  if (fin && fin.kind === "resign" && !NET.over) {
+    netFinishByResign(fin);
+    return;
+  }
+
+  /* natural finish: last move must be confirmed by the opponent's ack (S-6) */
+  if (rep.finished && last) {
+    if (last.by === DEVICE_ID) {
+      if (chosenAck(last.n)) netFinishNatural(rep);
+    } else {
+      netFinishNatural(rep); // I already acked above
+    }
+  }
+}
+function netShowUnknown() {
+  render();
+  netUpdateConnLabel();
+  setPassNote("状態不明：両端末の局面が一致しません。勝敗は確定していません");
+}
+function netClaimWhiteSeat(seats) {
+  var claim = { black: seats.black, white: DEVICE_ID, proto: PROTO };
+  netPublish(topicBase() + "/seats", claim, true);
+  // re-check after a short wait; deterministic tie-break: smaller device ID keeps the seat
+  setTimeout(function () {
+    if (!NET) return;
+    var seen = {};
+    Object.keys(NET.seats).forEach(function (bi) {
+      var s = NET.seats[bi];
+      if (s && s.white) seen[s.white] = true;
+    });
+    var whites = Object.keys(seen).sort();
+    if (whites.length > 1) {
+      if (whites[0] === DEVICE_ID) {
+        netPublish(topicBase() + "/seats", claim, true); // winner republishes to converge
+      } else {
+        setLobbyStatus("このルームは対局中です。");
+      }
+    }
+  }, 900);
+}
+function netEnterGameScreen() {
+  NET.started = true;
+  G.mode = "net"; G.over = false;
+  G.board = initialBoard(); G.turn = BLACK; G.lastIdx = -1;
+  $("maru-slot").style.display = "none";
+  $("maru-name").textContent = "友だちと対戦";
+  $("bubble").classList.remove("show");
+  $("mascot-slot").style.display = "flex";
+  $("btn-undo").style.display = "none";
+  $("btn-quit").style.display = "none";
+  $("btn-resign").style.display = "";
+  setMascot("idle");
+  hideResult();
+  showScreen("game");
+  render();
+  mascotSay(MASCOT_LINES.start);
+}
+function netStartGameNumber(g) {
+  NET.game = g;
+  NET.moves = {}; NET.acks = {}; NET.fin = {}; NET.rematch = {};
+  NET.over = false; NET.unknown = false; NET.pending = null; NET.closeShown = false;
+  G.board = initialBoard(); G.turn = BLACK; G.lastIdx = -1; G.over = false;
+  hideResult();
+  setPassNote("");
+  render();
+  mascotSay(MASCOT_LINES.start);
+}
+
+/* ----- moves ----- */
+function netMyTurn() {
+  if (!NET || !NET.started || NET.over || NET.unknown || G.over) return false;
+  if (!anyConnected()) return false;
+  if (NET.pending && !NET.pending.echoed) return false;
+  return myColorNet() !== 0 && myColorNet() === G.turn;
+}
+function netTurnLabel() {
+  if (!NET || !NET.started) return "";
+  if (NET.pending && !NET.pending.echoed) return "送信中…";
+  return myColorNet() === G.turn ? "あなたの番です" : "相手の番です";
+}
+function netCellTap(idx) {
+  if (!netMyTurn()) return;
+  var r = applyMove(G.board, idx, G.turn);
+  if (!r) return; // illegal tap: nothing happens
+  var n = countStones(G.board).black + countStones(G.board).white - 4 + 1;
+  var mv = { n: n, sq: idx, color: G.turn, by: DEVICE_ID, prev: boardHash(G.board), after: boardHash(r.board), proto: PROTO };
+  NET.pending = { n: n, sq: idx, sentAt: Date.now(), echoed: false };
+  netPublish(topicBase() + "/g" + NET.game + "/move/" + n, mv, true);
+  render();
+}
+
+/* ----- finish / resign / rematch ----- */
+function netFinishNatural(rep) {
+  if (NET.over) return;
+  NET.over = true; G.over = true;
+  var cnt = countStones(rep.board);
+  netShowResult(cnt, null);
+}
+function netFinishByResign(fin) {
+  NET.over = true; G.over = true; NET.resignedBy = fin.by;
+  var cnt = countStones(G.board);
+  netShowResult(cnt, fin);
+}
+function netShowResult(cnt, fin) {
+  render();
+  var my = myColorNet();
+  var winner = 0, title;
+  if (fin && fin.kind === "resign") winner = fin.color === BLACK ? WHITE : BLACK;
+  else if (cnt.black !== cnt.white) winner = cnt.black > cnt.white ? BLACK : WHITE;
+  if (winner === 0) title = "引き分け";
+  else title = winner === my ? "あなたの勝ち！" : "相手の勝ち";
+  if (fin && fin.kind === "resign") title += "（投了）";
+  var face = winner === 0 ? maruMascot("drawm") : maruMascot(winner === BLACK ? "endblack" : "endwhite");
+  showBanner("対局終了", 1100);
+  setTimeout(function () {
+    showResult({
+      title: title,
+      score: "黒 " + cnt.black + " ― 白 " + cnt.white,
+      faceHTML: face,
+      comment: winner === 0 ? MASCOT_LINES.draw : MASCOT_LINES.end,
+      rematchLabel: "もう一回（再戦）"
+    });
+    netRefreshRematchNote();
+  }, 1000);
+}
+function netRematch() {
+  if (!NET || !NET.over) return;
+  netPublish(topicBase() + "/g" + NET.game + "/rematch/" + DEVICE_ID, { from: DEVICE_ID, want: true }, true);
+  NET.rematch[DEVICE_ID] = { from: DEVICE_ID, want: true }; // local echo insurance
+  netRefreshRematchNote();
+  netCheckBothRematch();
+}
+function netRefreshRematchNote() {
+  if (!NET || !NET.over) return;
+  var s = chosenSeats(); if (!s) return;
+  var wants = {};
+  Object.keys(NET.rematch).forEach(function (bi) {
+    var m = NET.rematch[bi];
+    if (bi === DEVICE_ID && m && m.from) wants[m.from] = true;
+    else if (m) Object.keys(m).forEach(function (k) { if (m[k] && m[k].from) wants[m[k].from] = true; });
+  });
+  NET._wants = wants;
+  var el = $("rematch-note");
+  var mine = !!wants[DEVICE_ID];
+  var oppId = s.black === DEVICE_ID ? s.white : s.black;
+  var theirs = !!wants[oppId];
+  if (mine && !theirs) el.textContent = "相手の返事を待っています…";
+  else if (!mine && theirs) el.textContent = "相手が再戦を希望しています";
+  else el.textContent = "";
+  if (mine && theirs) netCheckBothRematch();
+}
+function netCheckBothRematch() {
+  var s = chosenSeats(); if (!s || !NET._wants) return;
+  if (NET._wants[s.black] && NET._wants[s.white]) {
+    if (s.black === DEVICE_ID) {
+      netPublish(topicBase() + "/next", { game: NET.game + 1, by: DEVICE_ID }, true);
+    }
+  }
+}
+
+/* ----- mascot (net mode) ----- */
+var mascotBubbleTimer = null;
+function setMascot(state) { $("mascot-face").innerHTML = maruMascot(state); }
+function mascotSay(line) {
+  var b = $("mascot-bubble");
+  b.textContent = line;
+  b.classList.add("show");
+  if (mascotBubbleTimer) clearTimeout(mascotBubbleTimer);
+  mascotBubbleTimer = setTimeout(function () { b.classList.remove("show"); }, 3000);
+}
+var prevJudgeForMascot = 0;
+function netMascotOnMove(rep) {
+  var s = evaluate(rep.board, BLACK);
+  var cnt = countStones(rep.board);
+  var stones = cnt.black + cnt.white;
+  var key = "";
+  if (prevJudgeForMascot !== 0 && Math.sign(s) !== Math.sign(prevJudgeForMascot) &&
+      Math.abs(s - prevJudgeForMascot) >= JUDGE.bigSwing) {
+    key = "reversal";
+  } else if (!NET.closeShown && stones >= 48 && Math.abs(s) <= JUDGE.closeGame && Math.abs(cnt.black - cnt.white) <= 6) {
+    key = "close"; NET.closeShown = true;
+  }
+  if (s !== 0) prevJudgeForMascot = s;
+  if (!key) { setMascot("idle"); return; }
+  if (key === NET.lastMascotKey && key === "close") return;
+  NET.lastMascotKey = key;
+  setMascot(key);
+  mascotSay(key === "reversal" ? MASCOT_LINES.reversal : MASCOT_LINES.close);
+  setTimeout(function () { if (G.mode === "net" && !NET.over) setMascot("idle"); }, 2200);
+}
+
+/* ----- lobby / room lifecycle ----- */
+function setLobbyStatus(t) {
+  var a = $("join-status"); if (a) a.textContent = t || "";
+  var b = $("create-status"); if (b && $("room-share").style.display !== "none") b.textContent = t || "";
+}
+function randomCode() {
+  var s = "";
+  var chars = "abcdefghjkmnpqrstuvwxyz23456789";
+  for (var i = 0; i < 8; i++) s += chars[(Math.random() * chars.length) | 0];
+  return s;
+}
+function netBeginCollect() {
+  NET.collecting = true;
+  if (NET.collectTimer) clearTimeout(NET.collectTimer);
+  NET.collectTimer = setTimeout(function () { NET.collecting = false; netRecompute(); }, 1600);
+}
+function netOpenRoom(code, asCreator) {
+  NET = netFreshState();
+  NET.code = code;
+  NET.role = asCreator ? "creator" : "joiner";
+  history.replaceState(null, "", "#r=" + code);
+  netConnect(code, function () {
+    if (asCreator) {
+      setTimeout(function () {
+        if (!chosenMeta()) netPublish(topicBase() + "/meta", { proto: PROTO, creator: DEVICE_ID, at: Date.now() }, true);
+        if (!chosenSeats()) netPublish(topicBase() + "/seats", { black: DEVICE_ID, white: null, proto: PROTO }, true);
+      }, 700);
+    }
+  });
+  netBeginCollect();
+}
+function netCreateRoom() {
+  var code = randomCode();
+  showScreen("lobby");
+  $("room-share").style.display = "";
+  $("create-status").textContent = "相手の入室を待っています…";
+  $("room-link").textContent = location.origin + location.pathname + "#r=" + code;
+  renderQr(location.origin + location.pathname + "#r=" + code);
+  netOpenRoom(code, true);
+}
+function netJoinRoom(code) {
+  code = (code || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (code.length !== 8) { setLobbyStatus("コードは8文字です"); return; }
+  showScreen("lobby");
+  $("join-status").textContent = "ルームを探しています…";
+  netOpenRoom(code, false);
+  setTimeout(function () {
+    if (NET && !NET.started && !chosenMeta() && !chosenSeats()) {
+      setLobbyStatus("ルームが見つかりませんでした。コードを確認してください。");
+    }
+  }, 4500);
+}
+function netLeaveRoom() {
+  if (!NET) return;
+  if (NET.hbTimer) clearInterval(NET.hbTimer);
+  if (NET.watchTimer) clearInterval(NET.watchTimer);
+  try { netPublish(topicBase() + "/presence/" + DEVICE_ID, { online: false, at: Date.now() }, true); } catch (e) {}
+  NET.clients.forEach(function (c) { try { c.client.end(true); } catch (e) {} });
+  NET = null;
+  history.replaceState(null, "", location.pathname);
+}
+function renderQr(text) {
+  var box = $("qr-box");
+  box.innerHTML = "";
+  var urls = [
+    "https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js",
+    "https://unpkg.com/qrcode-generator@1.4.4/qrcode.min.js"
+  ];
+  var i = 0;
+  (function next() {
+    if (window.qrcode) {
+      try {
+        var qr = qrcode(0, "M");
+        qr.addData(text);
+        qr.make();
+        box.innerHTML = qr.createTableTag(4, 8);
+      } catch (e) { box.innerHTML = ""; }
+      return;
+    }
+    if (i >= urls.length) return;
+    var sc = document.createElement("script");
+    sc.src = urls[i++];
+    sc.onload = next; sc.onerror = next;
+    document.head.appendChild(sc);
+  })();
+}
+
+/* ----- net init / wiring ----- */
+function netInit() {
+  $("btn-net").addEventListener("click", function () { showScreen("lobby"); });
+  $("btn-lobby-back").addEventListener("click", function () { netLeaveRoom(); showScreen("home"); });
+  $("btn-create-room").addEventListener("click", netCreateRoom);
+  $("btn-join").addEventListener("click", function () { netJoinRoom($("join-code").value); });
+  $("btn-copy-link").addEventListener("click", function () {
+    var t = $("room-link").textContent;
+    if (navigator.clipboard) navigator.clipboard.writeText(t).then(function () {
+      $("btn-copy-link").textContent = "コピーしました";
+      setTimeout(function () { $("btn-copy-link").textContent = "リンクをコピー"; }, 2000);
+    });
+  });
+  $("btn-resign").addEventListener("click", function () {
+    if (!NET || NET.over || !NET.started) return;
+    if (!window.confirm("投了しますか？（相手の勝ちになります）")) return;
+    var fin = { kind: "resign", by: DEVICE_ID, color: myColorNet(), at: Date.now() };
+    netPublish(topicBase() + "/g" + NET.game + "/fin", fin, true);
+    NET.fin[DEVICE_ID] = fin;
+    netFinishByResign(fin);
+  });
+  var m = /#r=([a-z0-9]{8})/.exec(location.hash || "");
+  if (m) {
+    showScreen("lobby");
+    $("join-status").textContent = "ルームを探しています…";
+    netOpenRoom(m[1], false);
+    setTimeout(function () {
+      if (NET && !NET.started && !chosenMeta() && !chosenSeats()) {
+        setLobbyStatus("ルームが見つかりませんでした。コードを確認してください。");
+      }
+    }, 4500);
+  }
+}
+
+</script>
+</body>
+</html>
