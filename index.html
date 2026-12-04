@@ -39,6 +39,16 @@
     border: 2px solid #a5d6a7; background: #fff; color: #2e7d32; cursor: pointer;
   }
   .seg button.on { background: #2e7d32; color: #fff; border-color: #2e7d32; }
+  .level-stepper { display: flex; align-items: stretch; gap: 10px; }
+  .level-stepper button {
+    flex: 0 0 76px; font-size: 30px; font-weight: 800; border-radius: 12px;
+    border: 2px solid #2e7d32; background: #2e7d32; color: #fff; cursor: pointer; padding: 10px 0;
+  }
+  .level-stepper button:disabled { background: #cfd8dc; border-color: #cfd8dc; }
+  .level-display { flex: 1; text-align: center; background: #f1f8e9; border-radius: 12px; padding: 6px 0 8px; }
+  .level-display #level-value { font-size: 34px; font-weight: 800; color: #1b5e20; }
+  .level-display .level-max { font-size: 16px; font-weight: 700; color: #607d8b; margin-left: 2px; }
+  .level-display #level-band { font-size: 13px; font-weight: 700; color: #607d8b; }
   .note { font-size: 12px; color: #78909c; text-align: center; margin-top: 10px; line-height: 1.6; }
 
   /* ---------- net lobby ---------- */
@@ -181,9 +191,11 @@
     <div class="settings-toggle"><button id="btn-settings-toggle">設定を変える（難易度・先手／後手）</button></div>
     <div id="settings" style="display:none">
       <div class="row">
-        <div class="label">難易度</div>
-        <div class="seg" id="seg-level">
-          <button data-level="1">弱い</button><button data-level="2">中</button><button data-level="3">強い</button>
+        <div class="label">難易度（レベル1〜10）</div>
+        <div class="level-stepper">
+          <button id="btn-level-down" aria-label="レベルを下げる">−</button>
+          <div class="level-display"><span id="level-value">5</span><span class="level-max">/ 10</span><div id="level-band">ふつう</div></div>
+          <button id="btn-level-up" aria-label="レベルを上げる">＋</button>
         </div>
       </div>
       <div class="row">
@@ -428,58 +440,437 @@ function aiWeak(board, color, rng) {
   if (corners.length && rng() < 0.35) return corners[(rng() * corners.length) | 0];
   return moves[(rng() * moves.length) | 0];
 }
-function aiMedium(board, color, rng) {
-  const moves = legalMoves(board, color);
-  if (!moves.length) return null;
-  let best = -Infinity; const bestMoves = [];
-  for (const m of moves) {
-    const r = applyMove(board, m, color);
-    const v = evaluate(r.board, color) + rng() * 2;
-    if (v > best) { best = v; bestMoves.length = 0; bestMoves.push(m); }
-    else if (v === best) bestMoves.push(m);
-  }
-  return bestMoves[(rng() * bestMoves.length) | 0];
+
+/* ----- fast move generation for search (do/undo on a mutable board) ----- */
+const NEIGHBORS = [];
+for (let i = 0; i < 64; i++) {
+  const r = (i / 8) | 0, c = i % 8, ns = [];
+  for (const [dr, dc] of DIR_RC) if (inBoard(r + dr, c + dc)) ns.push((r + dr) * 8 + (c + dc));
+  NEIGHBORS.push(ns);
 }
-function negamax(board, color, depth, alpha, beta) {
+/* Moves with their flip lists. Squares with no neighbouring disc are skipped. */
+function genMoves(board, color) {
+  const res = [];
+  for (let i = 0; i < 64; i++) {
+    if (board[i] !== EMPTY) continue;
+    const ns = NEIGHBORS[i];
+    let adj = false;
+    for (let k = 0; k < ns.length; k++) if (board[ns[k]] !== EMPTY) { adj = true; break; }
+    if (!adj) continue;
+    const f = flipsFor(board, i, color);
+    if (f) res.push({ sq: i, flips: f });
+  }
+  return res;
+}
+function doMove(board, mv, color) {
+  board[mv.sq] = color;
+  const f = mv.flips;
+  for (let i = 0; i < f.length; i++) board[f[i]] = color;
+}
+function undoMove(board, mv, color) {
+  const opp = opponent(color);
+  board[mv.sq] = EMPTY;
+  const f = mv.flips;
+  for (let i = 0; i < f.length; i++) board[f[i]] = opp;
+}
+function discDiff(board, color) {
+  const cnt = countStones(board);
+  return color === BLACK ? cnt.black - cnt.white : cnt.white - cnt.black;
+}
+
+/* ----- strong evaluation -----
+   Classic Othello factors: corner occupancy, corner adjacency (depends on
+   whether the corner is taken), actual + potential mobility, frontier discs,
+   corner-anchored edge stability, and a small static table. Disc difference
+   only fades in near the end (the endgame itself is solved exactly). */
+const SQ_W = [
+  0, 0, 30, 12, 12, 30, 0, 0,
+  0, 0, 5, 2, 2, 5, 0, 0,
+  30, 5, 18, 4, 4, 18, 5, 30,
+  12, 2, 4, 2, 2, 4, 2, 12,
+  12, 2, 4, 2, 2, 4, 2, 12,
+  30, 5, 18, 4, 4, 18, 5, 30,
+  0, 0, 5, 2, 2, 5, 0, 0,
+  0, 0, 30, 12, 12, 30, 0, 0
+];
+/* per corner: diagonal X-square and the two edge-adjacent C-squares */
+const CORNER_ADJ = [
+  { x: 9, a: 1, b: 8 }, { x: 14, a: 6, b: 15 },
+  { x: 49, a: 57, b: 48 }, { x: 54, a: 62, b: 55 }
+];
+const CORNER_STEPS = [[1, 8], [-1, 8], [1, -8], [-1, -8]];
+function potentialMobility(board, color) {
+  // empty squares adjacent to an opponent disc = squares `color` may reach soon
+  const opp = opponent(color);
+  let n = 0;
+  for (let i = 0; i < 64; i++) {
+    if (board[i] !== EMPTY) continue;
+    const ns = NEIGHBORS[i];
+    for (let k = 0; k < ns.length; k++) if (board[ns[k]] === opp) { n++; break; }
+  }
+  return n;
+}
+function frontierCount(board, color) {
+  let n = 0;
+  for (let i = 0; i < 64; i++) {
+    if (board[i] !== color) continue;
+    const ns = NEIGHBORS[i];
+    for (let k = 0; k < ns.length; k++) if (board[ns[k]] === EMPTY) { n++; break; }
+  }
+  return n;
+}
+function edgeStability(board, color) {
+  // discs in an unbroken run from a taken corner along an edge cannot be flipped
+  let n = 0;
+  for (let ci = 0; ci < 4; ci++) {
+    const c = CORNERS[ci];
+    if (board[c] !== color) continue;
+    for (const step of CORNER_STEPS[ci]) {
+      let idx = c + step;
+      for (let k = 0; k < 6 && board[idx] === color; k++) { n++; idx += step; }
+    }
+  }
+  return n;
+}
+function evaluateStrong(board, color) {
+  const opp = opponent(color);
+  let score = 0;
+  for (let ci = 0; ci < 4; ci++) {
+    const c = CORNERS[ci], adj = CORNER_ADJ[ci];
+    const cv = board[c];
+    if (cv === color) score += 25000;
+    else if (cv === opp) score -= 25000;
+    if (cv === EMPTY) {
+      // occupying squares next to an empty corner is a liability
+      if (board[adj.x] === color) score -= 5200; else if (board[adj.x] === opp) score += 5200;
+      if (board[adj.a] === color) score -= 2600; else if (board[adj.a] === opp) score += 2600;
+      if (board[adj.b] === color) score -= 2600; else if (board[adj.b] === opp) score += 2600;
+    } else {
+      // discs next to a taken corner, in the corner owner's colour, are stable
+      const s = cv === color ? 900 : -900;
+      if (board[adj.x] === cv) score += s;
+      if (board[adj.a] === cv) score += s;
+      if (board[adj.b] === cv) score += s;
+    }
+  }
+  // Mobility family weights are kept moderate on purpose: overweighting them
+  // makes the engine "farm" mobility while its discs are surrounded and lost.
+  score += (countMoves(board, color) - countMoves(board, opp)) * 90;
+  score += (potentialMobility(board, color) - potentialMobility(board, opp)) * 30;
+  score += (frontierCount(board, opp) - frontierCount(board, color)) * 35;
+  score += (edgeStability(board, color) - edgeStability(board, opp)) * 220;
+  for (let i = 0; i < 64; i++) {
+    if (board[i] === color) score += SQ_W[i];
+    else if (board[i] === opp) score -= SQ_W[i];
+  }
+  let empties = 0;
+  for (let i = 0; i < 64; i++) if (board[i] === EMPTY) empties++;
+  if (empties <= 12) score += discDiff(board, color) * (13 - empties) * 18;
+  return score;
+}
+
+/* ----- pro evaluation (top levels): evaluateStrong + true stable discs -----
+   A disc is stable (can never be flipped) when along every axis it is either
+   on a completely filled line or chained to the board edge through stable
+   discs of its own colour. Computed by fixpoint iteration. */
+const AXES4 = [[0, 1], [1, 0], [1, 1], [1, -1]];
+function stableDiscs(board, color) {
+  const st = new Uint8Array(64);
+  function lineFull(r, c, dr, dc) {
+    let rr = r, cc = c;
+    while (rr - dr >= 0 && rr - dr < 8 && cc - dc >= 0 && cc - dc < 8) { rr -= dr; cc -= dc; }
+    while (rr >= 0 && rr < 8 && cc >= 0 && cc < 8) {
+      if (board[rr * 8 + cc] === EMPTY) return false;
+      rr += dr; cc += dc;
+    }
+    return true;
+  }
+  function anchored(r, c, dr, dc) {
+    let rr = r + dr, cc = c + dc;
+    while (rr >= 0 && rr < 8 && cc >= 0 && cc < 8) {
+      const i = rr * 8 + cc;
+      if (board[i] !== color || !st[i]) return false;
+      rr += dr; cc += dc;
+    }
+    return true;
+  }
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (let i = 0; i < 64; i++) {
+      if (board[i] !== color || st[i]) continue;
+      const r = (i / 8) | 0, c = i % 8;
+      let ok = true;
+      for (let a = 0; a < 4; a++) {
+        const dr = AXES4[a][0], dc = AXES4[a][1];
+        if (!lineFull(r, c, dr, dc) && !anchored(r, c, dr, dc) && !anchored(r, c, -dr, -dc)) { ok = false; break; }
+      }
+      if (ok) { st[i] = 1; changed = true; }
+    }
+  }
+  let n = 0;
+  for (let i = 0; i < 64; i++) if (st[i]) n++;
+  return n;
+}
+function evaluatePro(board, color) {
+  const opp = opponent(color);
+  return evaluateStrong(board, color) + (stableDiscs(board, color) - stableDiscs(board, opp)) * 260;
+}
+
+/* ----- alpha-beta search with transposition table + iterative deepening ----- */
+const INF = 100000000;
+const FLAG_EXACT = 0, FLAG_LOWER = 1, FLAG_UPPER = 2;
+function boardKey(board, color) { return color + board.join(""); }
+function orderScore(mv) {
+  // corners first, then good squares, then fewer flips
+  return (CORNERS.includes(mv.sq) ? 100000 : 0) + SQ_W[mv.sq] * 10 - mv.flips.length;
+}
+function searchAB(board, color, depth, alpha, beta, ctx) {
+  if (ctx.aborted) return 0;
+  if ((++ctx.nodes & 1023) === 0 && Date.now() > ctx.deadline) { ctx.aborted = true; return 0; }
+  if (depth === 0) return ctx.evalFn ? ctx.evalFn(board, color) : evaluateStrong(board, color);
+  const key = boardKey(board, color);
+  const ent = ctx.tt.get(key);
+  let ttSq = -1;
+  if (ent) {
+    ttSq = ent.sq;
+    if (ent.depth >= depth) {
+      if (ent.flag === FLAG_EXACT) return ent.value;
+      if (ent.flag === FLAG_LOWER && ent.value > alpha) alpha = ent.value;
+      else if (ent.flag === FLAG_UPPER && ent.value < beta) beta = ent.value;
+      if (alpha >= beta) return ent.value;
+    }
+  }
+  // alphaOrig must be the window the search below actually runs with, i.e.
+  // AFTER the TT probe narrowed it. Capturing it before the probe mislabels
+  // fail-lows against a probe-raised alpha as EXACT entries with overstated
+  // values, which then poison later probes (the more the table is used —
+  // deeper search, more ID iterations — the worse it gets).
+  const alphaOrig = alpha;
+  const moves = genMoves(board, color);
+  const opp = opponent(color);
+  if (!moves.length) {
+    if (!hasAnyMove(board, opp)) return discDiff(board, color) * 500; // game over
+    return -searchAB(board, opp, depth - 1, -beta, -alpha, ctx);
+  }
+  moves.sort((a, b) => ((b.sq === ttSq) - (a.sq === ttSq)) || (orderScore(b) - orderScore(a)));
+  let best = -INF, bestSq = moves[0].sq;
+  for (const mv of moves) {
+    doMove(board, mv, color);
+    const v = -searchAB(board, opp, depth - 1, -beta, -alpha, ctx);
+    undoMove(board, mv, color);
+    if (ctx.aborted) return 0;
+    if (v > best) { best = v; bestSq = mv.sq; }
+    if (best > alpha) alpha = best;
+    if (alpha >= beta) break;
+  }
+  const flag = best <= alphaOrig ? FLAG_UPPER : (best >= beta ? FLAG_LOWER : FLAG_EXACT);
+  ctx.tt.set(key, { depth: depth, value: best, flag: flag, sq: bestSq });
+  return best;
+}
+function rootSearch(board, color, depth, ctx) {
+  // returns {move, value} from a completed search, or null if aborted
+  const moves = genMoves(board, color);
+  if (!moves.length) return null;
+  moves.sort((a, b) => orderScore(b) - orderScore(a));
+  const opp = opponent(color);
+  let alpha = -INF, bestVal = -INF, bestSq = moves[0].sq;
+  for (const mv of moves) {
+    doMove(board, mv, color);
+    const v = -searchAB(board, opp, depth - 1, -INF, -alpha, ctx);
+    undoMove(board, mv, color);
+    if (ctx.aborted) return null;
+    if (v > bestVal) { bestVal = v; bestSq = mv.sq; }
+    if (v > alpha) alpha = v;
+  }
+  return { move: bestSq, value: bestVal };
+}
+
+/* ----- exact endgame solver: full search to the final disc difference ----- */
+function solveAB(board, color, alpha, beta, ctx) {
+  if (ctx.aborted) return 0;
+  if ((++ctx.nodes & 511) === 0 && Date.now() > ctx.deadline) { ctx.aborted = true; return 0; }
+  const key = boardKey(board, color);
+  const ent = ctx.tt.get(key);
+  let ttSq = -1;
+  if (ent) {
+    ttSq = ent.sq;
+    if (ent.flag === FLAG_EXACT) return ent.value;
+    if (ent.flag === FLAG_LOWER && ent.value > alpha) alpha = ent.value;
+    else if (ent.flag === FLAG_UPPER && ent.value < beta) beta = ent.value;
+    if (alpha >= beta) return ent.value;
+  }
+  const moves = genMoves(board, color);
+  const opp = opponent(color);
+  if (!moves.length) {
+    if (!hasAnyMove(board, opp)) return discDiff(board, color);
+    return -solveAB(board, opp, -beta, -alpha, ctx);
+  }
+  // ordering: fewest opponent replies first (classic endgame ordering)
+  for (const mv of moves) {
+    doMove(board, mv, color);
+    mv._ord = (mv.sq === ttSq ? -1000 : 0) + countMoves(board, opp) * 16 - mv.flips.length;
+    undoMove(board, mv, color);
+  }
+  moves.sort((a, b) => a._ord - b._ord);
+  const alphaOrig = alpha;
+  let best = -INF, bestSq = moves[0].sq;
+  for (const mv of moves) {
+    doMove(board, mv, color);
+    const v = -solveAB(board, opp, -beta, -alpha, ctx);
+    undoMove(board, mv, color);
+    if (ctx.aborted) return 0;
+    if (v > best) { best = v; bestSq = mv.sq; }
+    if (best > alpha) alpha = best;
+    if (alpha >= beta) break;
+  }
+  const flag = best <= alphaOrig ? FLAG_UPPER : (best >= beta ? FLAG_LOWER : FLAG_EXACT);
+  ctx.tt.set(key, { value: best, flag: flag, sq: bestSq });
+  return best;
+}
+function solveRoot(board, color, deadline) {
+  const moves = genMoves(board, color);
+  if (!moves.length) return null;
+  const ctx = { tt: new Map(), deadline: deadline, aborted: false, nodes: 0 };
+  const opp = opponent(color);
+  let alpha = -64, bestVal = -INF, bestSq = moves[0].sq;
+  for (const mv of moves) {
+    doMove(board, mv, color);
+    const v = -solveAB(board, opp, -64, -alpha, ctx);
+    undoMove(board, mv, color);
+    if (ctx.aborted) return null;
+    if (v > bestVal) { bestVal = v; bestSq = mv.sq; }
+    if (v > alpha) alpha = v;
+  }
+  return { move: bestSq, value: bestVal };
+}
+
+/* ----- legacy engine: the published version's AI (its "strong" setting) -----
+   Plain negamax on the light static evaluation, kept exactly as shipped in
+   the first release. Per Dai's instruction (2026-12-04) this strength is the
+   new level 1, the weakest of the 10 levels. */
+function legacyNegamax(board, color, depth, alpha, beta) {
   if (depth === 0) return staticEval(board, color);
   const moves = legalMoves(board, color);
   const opp = opponent(color);
   if (!moves.length && !hasAnyMove(board, opp)) {
     return staticEval(board, color);
   }
-  if (!moves.length) return -negamax(board, opp, depth - 1, -beta, -alpha);
-  // move ordering: corners first for speed
+  if (!moves.length) return -legacyNegamax(board, opp, depth - 1, -beta, -alpha);
   moves.sort((a, b) => POS_W[b] - POS_W[a]);
   let best = -Infinity;
   for (const m of moves) {
     const r = applyMove(board, m, color);
-    const v = -negamax(r.board, opp, depth - 1, -beta, -alpha);
+    const v = -legacyNegamax(r.board, opp, depth - 1, -beta, -alpha);
     if (v > best) best = v;
     if (best > alpha) alpha = best;
     if (alpha >= beta) break;
   }
   return best;
 }
-function aiStrong(board, color, rng) {
+function aiLegacy(board, color, rng, depth, solveEmpties) {
   const moves = legalMoves(board, color);
   if (!moves.length) return null;
-  const empties = board.filter(v => v === EMPTY).length;
-  const depth = empties <= 12 ? empties : 5;
+  let empties = 0;
+  for (let i = 0; i < 64; i++) if (board[i] === EMPTY) empties++;
+  const d = empties <= solveEmpties ? empties : depth;
   let best = -Infinity; const scored = [];
   for (const m of moves) {
     const r = applyMove(board, m, color);
-    const v = -negamax(r.board, opponent(color), depth - 1, -Infinity, Infinity);
+    const v = -legacyNegamax(r.board, opponent(color), d - 1, -Infinity, Infinity);
     scored.push({ m, v });
     if (v > best) best = v;
   }
   const tops = scored.filter(s => s.v >= best - 1e-9);
   return tops[(rng() * tops.length) | 0].m;
 }
-function aiMove(board, color, level, rng) {
+
+/* ----- parameterized strong search (levels 3-10) -----
+   Iterative deepening up to cfg.depth under a time budget, then an exact
+   endgame solve when the empties are at or below cfg.solve. The budget is a
+   hard cap, so a move always stays within the 3-second requirement target. */
+function aiSearch(board, color, cfg, opts) {
+  const moves = legalMoves(board, color);
+  if (!moves.length) return null;
+  if (moves.length === 1) return moves[0];
+  const budget = (opts && opts.budgetMs) || cfg.budget || 2300;
+  const start = Date.now();
+  const deadline = start + budget;
+  let empties = 0;
+  for (let i = 0; i < 64; i++) if (board[i] === EMPTY) empties++;
+  const work = board.slice();
+  const ctx = { tt: new Map(), deadline: deadline, aborted: false, nodes: 0, evalFn: cfg.pro ? evaluatePro : evaluateStrong };
+  let best = null;
+  // Iterative deepening from..to under a phase deadline; keeps the best move
+  // of the last completed depth in `best`. A level with cfg.odd steps through
+  // odd depths only (3,5,7,9,...); level 7 uses that stepping.
+  const step = cfg.odd ? 2 : 1;
+  const deepen = (fromDepth, toDepth, phaseDeadline) => {
+    ctx.deadline = phaseDeadline;
+    for (let d = fromDepth; d <= toDepth; d += step) {
+      ctx.aborted = false;
+      const r = rootSearch(work, color, d, ctx);
+      if (r && !ctx.aborted) best = r;
+      if (Date.now() > phaseDeadline) break;
+    }
+  };
+  const willSolve = cfg.solve > 0 && empties <= cfg.solve;
+  if (willSolve && empties <= 14) {
+    // The solver finishes quickly here: a shallow insurance line, the solve,
+    // then deepen with whatever time is left if the solve aborted.
+    deepen(3, Math.min(5, cfg.depth), start + budget * 0.3);
+    const solved = solveRoot(work, color, start + budget * 0.85);
+    if (solved) return solved.move;
+    deepen(cfg.odd ? 7 : 6, cfg.depth, deadline);
+  } else if (willSolve) {
+    // Wider endgames: complete the full heuristic search first (same depth
+    // as a non-solving level with this budget, so the move is never worse),
+    // then let the exact solver override it if it finishes in the time left.
+    // (Capping the heuristic phase to make room for the solver lost games:
+    // the truncated search landed on even depths, which this evaluation
+    // handles poorly, and the solver rarely finished at 18+ empties.)
+    deepen(3, cfg.depth, deadline);
+    if (Date.now() < deadline - 30) {
+      const solved = solveRoot(work, color, deadline);
+      if (solved) return solved.move;
+    }
+  } else {
+    deepen(3, cfg.depth, deadline);
+  }
+  if (best) return best.move;
+  // last-resort fallback (should not happen): 1-ply strong evaluation
+  let bv = -Infinity, bsq = moves[0];
+  for (const m of moves) {
+    const r = applyMove(board, m, color);
+    const v = ctx.evalFn(r.board, color);
+    if (v > bv) { bv = v; bsq = m; }
+  }
+  return bsq;
+}
+
+/* ----- 10 difficulty levels (Dai instruction 2026-12-04, requirement change) -----
+   Level 1 = the published version's strongest setting. Each higher level
+   searches deeper, starts the exact endgame solve from more empties, and
+   gets a larger time budget. Level 5 is the default (the old "medium" slot).
+   The position judge for Maru's expressions stays on evaluate() above,
+   which is the fixed level-5-equivalent evaluation, at every level. */
+const LEVELS = {
+  1: { engine: "legacy", depth: 5, solve: 12 },
+  2: { engine: "legacy", depth: 7, solve: 12 },
+  3: { engine: "strong", depth: 5, solve: 0, budget: 600 },
+  4: { engine: "strong", depth: 5, solve: 13, budget: 800 },
+  5: { engine: "strong", depth: 7, solve: 14, budget: 1000 },
+  6: { engine: "strong", depth: 9, solve: 14, budget: 1300 },
+  7: { engine: "strong", depth: 11, solve: 17, budget: 1700, odd: true },
+  8: { engine: "strong", depth: 12, solve: 19, budget: 2000 },
+  9: { engine: "strong", depth: 13, solve: 19, budget: 2150 },
+  10: { engine: "strong", depth: 14, solve: 21, budget: 2300 }
+};
+function aiMove(board, color, level, rng, opts) {
   rng = rng || Math.random;
-  if (level === 1) return aiWeak(board, color, rng);
-  if (level === 2) return aiMedium(board, color, rng);
-  return aiStrong(board, color, rng);
+  const cfg = LEVELS[level] || LEVELS[5];
+  if (cfg.engine === "legacy") return aiLegacy(board, color, rng, cfg.depth, cfg.solve);
+  return aiSearch(board, color, cfg, opts);
 }
 
 /* ---------- event replay (S-1/S-4/S-9) ----------
@@ -522,7 +913,7 @@ function isFinished(board) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { EMPTY, BLACK, WHITE, initialBoard, opponent, flipsFor, legalMoves, applyMove, countStones, boardHash, sqName, evaluate, judgeScore, judgeState, JUDGE, aiMove, replayMoves, deriveTurn, isFinished, CORNERS };
+  module.exports = { EMPTY, BLACK, WHITE, initialBoard, opponent, flipsFor, legalMoves, applyMove, countStones, boardHash, sqName, evaluate, evaluateStrong, evaluatePro, stableDiscs, judgeScore, judgeState, JUDGE, aiMove, LEVELS, replayMoves, deriveTurn, isFinished, CORNERS };
 }
 
 /* ===== Character "Maru" : SVG faces (design 案A: stone-motif round face) =====
@@ -638,12 +1029,22 @@ function getDeviceId() {
 }
 var DEVICE_ID = getDeviceId();
 
-var settings = { level: 2, side: 1 };
+var settings = { level: 5, side: 1 };
 try {
   var saved = JSON.parse(localStorage.getItem("othello-settings") || "null");
-  if (saved && saved.level >= 1 && saved.level <= 3 && (saved.side === 1 || saved.side === 2)) settings = saved;
+  if (saved && (saved.side === 1 || saved.side === 2)) {
+    if (saved.v === 2 && saved.level >= 1 && saved.level <= 10) {
+      settings = { level: saved.level, side: saved.side };
+    } else if (saved.level >= 1 && saved.level <= 3) {
+      // migrate from the 3-level era: keep the chosen position on the scale
+      settings = { level: ({ 1: 2, 2: 5, 3: 8 })[saved.level] || 5, side: saved.side };
+    }
+  }
 } catch (e) {}
-function saveSettings() { try { localStorage.setItem("othello-settings", JSON.stringify(settings)); } catch (e) {} }
+function saveSettings() { try { localStorage.setItem("othello-settings", JSON.stringify({ level: settings.level, side: settings.side, v: 2 })); } catch (e) {} }
+/* Maru's tone bands over the 10 levels: 1-3 friendly, 4-7 calm, 8-10 serious */
+function commentBand() { return settings.level <= 3 ? 1 : (settings.level <= 7 ? 2 : 3); }
+var LEVEL_BAND_LABEL = ["", "やさしい", "やさしい", "やさしい", "ふつう", "ふつう", "ふつう", "ふつう", "本気", "本気", "本気"];
 
 function showScreen(name) {
   ["home", "lobby", "game"].forEach(function (s) {
@@ -713,7 +1114,7 @@ var maruMood = "normal";         // hysteresis state: normal | advantage | disad
 var bubbleTimer = null, lastMidCommentAt = 0;
 function setMaruFace(state) { $("maru-slot").innerHTML = maruFace(state); }
 function showComment(scene, force) {
-  var line = (COMMENTS[settings.level] || {})[scene] || "";
+  var line = (COMMENTS[commentBand()] || {})[scene] || "";
   if (!line) return;
   var now = Date.now();
   var midGame = ["goodself", "goodopp", "advantage", "disadvantage"].indexOf(scene) >= 0;
@@ -767,7 +1168,7 @@ function startAiGame() {
   G.playerColor = settings.side; G.aiColor = opponent(settings.side);
   aiHistory = [];
   maruMood = "normal";
-  $("maru-name").textContent = "マル（" + ["", "弱い", "中", "強い"][settings.level] + "）";
+  $("maru-name").textContent = "マル（レベル" + settings.level + "）";
   $("maru-slot").style.display = "";
   $("mascot-slot").style.display = "none";
   $("btn-undo").style.display = "";
@@ -850,7 +1251,7 @@ function finishAiGame() {
       title: title,
       score: "黒 " + cnt.black + " ― 白 " + cnt.white,
       faceHTML: maruFace(face),
-      comment: (COMMENTS[settings.level] || {})[scene] || "",
+      comment: (COMMENTS[commentBand()] || {})[scene] || "",
       rematchLabel: "もう一回"
     });
   }, 1000);
@@ -893,9 +1294,10 @@ function onCellTap(idx) {
 
 /* ---------- wiring ---------- */
 function refreshSeg() {
-  Array.prototype.forEach.call($("seg-level").children, function (b) {
-    b.classList.toggle("on", Number(b.dataset.level) === settings.level);
-  });
+  $("level-value").textContent = settings.level;
+  $("level-band").textContent = LEVEL_BAND_LABEL[settings.level];
+  $("btn-level-down").disabled = settings.level <= 1;
+  $("btn-level-up").disabled = settings.level >= 10;
   Array.prototype.forEach.call($("seg-side").children, function (b) {
     b.classList.toggle("on", Number(b.dataset.side) === settings.side);
   });
@@ -910,8 +1312,11 @@ function initApp() {
     var s = $("settings");
     s.style.display = s.style.display === "none" ? "" : "none";
   });
-  Array.prototype.forEach.call($("seg-level").children, function (b) {
-    b.addEventListener("click", function () { settings.level = Number(b.dataset.level); saveSettings(); refreshSeg(); });
+  $("btn-level-down").addEventListener("click", function () {
+    if (settings.level > 1) { settings.level--; saveSettings(); refreshSeg(); }
+  });
+  $("btn-level-up").addEventListener("click", function () {
+    if (settings.level < 10) { settings.level++; saveSettings(); refreshSeg(); }
   });
   Array.prototype.forEach.call($("seg-side").children, function (b) {
     b.addEventListener("click", function () { settings.side = Number(b.dataset.side); saveSettings(); refreshSeg(); });
@@ -1557,7 +1962,6 @@ function netInit() {
     }, 4500);
   }
 }
-
 </script>
 </body>
 </html>
